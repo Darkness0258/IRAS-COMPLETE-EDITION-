@@ -5,6 +5,9 @@ import json
 import re
 from typing import Any
 
+from iras.identity import scope as people_scope
+from iras.identity.scope import PERSON_STYLE_PREFIX
+
 
 _STATE_KEY = "iras.personality.adaptive.v1"
 
@@ -77,6 +80,73 @@ def _clamp(
     )
 
 
+def describe(
+    state: PersonalityState,
+) -> list[dict[str, str]]:
+    """A few plain words for a style, for the People screen.
+    The same numbers always give the same words."""
+
+    def pick(value: float, steps) -> str:
+        for limit, words in steps:
+            if value < limit:
+                return words
+
+        return steps[-1][1]
+
+    return [
+        {
+            "key": "length",
+            "label": "Answers",
+            "value": pick(
+                state.verbosity,
+                [
+                    (0.10, "Very short"),
+                    (0.22, "Short"),
+                    (0.34, "Medium"),
+                    (9.0, "Long"),
+                ],
+            ),
+        },
+        {
+            "key": "jokes",
+            "label": "Jokes",
+            "value": pick(
+                state.humor,
+                [
+                    (0.10, "None"),
+                    (0.30, "Rare"),
+                    (0.50, "A little"),
+                    (9.0, "A lot"),
+                ],
+            ),
+        },
+        {
+            "key": "warmth",
+            "label": "Warmth",
+            "value": pick(
+                state.warmth,
+                [
+                    (0.55, "Calm"),
+                    (0.78, "Warm"),
+                    (9.0, "Very warm"),
+                ],
+            ),
+        },
+        {
+            "key": "tone",
+            "label": "Tone",
+            "value": pick(
+                state.formality,
+                [
+                    (0.20, "Casual"),
+                    (0.40, "Polite"),
+                    (9.0, "Formal"),
+                ],
+            ),
+        },
+    ]
+
+
 class AdaptivePersonality:
     """
     Persistent, bounded style adaptation.
@@ -94,18 +164,29 @@ class AdaptivePersonality:
         self.memory = memory
         self.audit = audit
         self.enabled = enabled
-        self.state = self._load()
+        self._shared = self._load()
+        self._own: dict[str, PersonalityState | None] = {}
         self.turns_observed = 0
 
-    def _load(
-        self,
-    ) -> PersonalityState:
-        raw = self.memory.get_fact(
-            _STATE_KEY
-        )
+    # ---- whose style is it? ---------------------------------------------------
+    # The cloud server says who is talking for the length of one chat request
+    # (see iras.identity.scope). The rule is the same one the memories follow:
+    #   nobody named   the shared style, learned and saved exactly as before.
+    #   a person       that person's own style once she has learned one. Until
+    #                  then the shared style, as a starting point. What she learns
+    #                  from this person goes into this person's own style only.
+    #   a guest        the shared style. She learns nothing from a guest.
+    def _person_id(self) -> str:
+        scope = people_scope.current()
+        return scope.person_id if scope.kind == "person" else ""
 
+    def _is_guest(self) -> bool:
+        return people_scope.current().kind == "guest"
+
+    @staticmethod
+    def _parse(raw) -> PersonalityState | None:
         if not raw:
-            return PersonalityState()
+            return None
 
         try:
             data = json.loads(raw)
@@ -125,13 +206,84 @@ class AdaptivePersonality:
             return base
 
         except Exception:
-            return PersonalityState()
+            return None
+
+    def _load(
+        self,
+    ) -> PersonalityState:
+        return (
+            self._parse(
+                self.memory.get_fact(
+                    _STATE_KEY
+                )
+            )
+            or PersonalityState()
+        )
+
+    def _own_state(
+        self,
+        person_id: str,
+    ) -> PersonalityState | None:
+        if person_id not in self._own:
+            self._own[person_id] = self._parse(
+                self.memory.get_fact(
+                    PERSON_STYLE_PREFIX + person_id
+                )
+            )
+
+        return self._own[person_id]
+
+    @property
+    def state(self) -> PersonalityState:
+        person_id = self._person_id()
+        own = (
+            self._own_state(person_id)
+            if person_id
+            else None
+        )
+
+        return own if own is not None else self._shared
+
+    @state.setter
+    def state(
+        self,
+        value: PersonalityState,
+    ) -> None:
+        person_id = self._person_id()
+
+        if person_id:
+            self._own[person_id] = value
+        else:
+            self._shared = value
 
     def save(self) -> None:
+        person_id = self._person_id()
+
+        if person_id:
+            own = self._own.get(person_id)
+
+            if own is None:
+                return
+
+            self._write(
+                PERSON_STYLE_PREFIX + person_id,
+                own,
+            )
+        else:
+            self._write(
+                _STATE_KEY,
+                self._shared,
+            )
+
+    def _write(
+        self,
+        key: str,
+        state: PersonalityState,
+    ) -> None:
         self.memory.remember(
-            _STATE_KEY,
+            key,
             json.dumps(
-                self.state.to_dict(),
+                state.to_dict(),
                 sort_keys=True,
             ),
         )
@@ -139,7 +291,15 @@ class AdaptivePersonality:
     def reset(
         self,
     ) -> dict[str, float]:
-        self.state = PersonalityState()
+        if self._is_guest():
+            return self.state.to_dict()
+
+        person_id = self._person_id()
+
+        if person_id:
+            return self.reset_person(person_id)
+
+        self._shared = PersonalityState()
         self.save()
 
         if self.audit:
@@ -147,12 +307,77 @@ class AdaptivePersonality:
                 "personality_reset",
                 {
                     "state": (
-                        self.state.to_dict()
+                        self._shared.to_dict()
                     )
                 },
             )
 
-        return self.state.to_dict()
+        return self._shared.to_dict()
+
+    def reset_person(
+        self,
+        person_id: str,
+    ) -> dict[str, float]:
+        """Start over for one named person (the People screen).
+        It does not depend on who is talking, so it is safe while a chat is running."""
+        person_id = str(person_id or "")
+
+        if not person_id:
+            return {}
+
+        state = PersonalityState()
+        self._own[person_id] = state
+        self._write(
+            PERSON_STYLE_PREFIX + person_id,
+            state,
+        )
+
+        if self.audit:
+            self.audit.record(
+                "personality_reset",
+                {
+                    "state": state.to_dict(),
+                    "for": "person",
+                },
+            )
+
+        return state.to_dict()
+
+    def forget_person(
+        self,
+        person_id: str,
+    ) -> bool:
+        """Forget what she learned about how one person likes her to talk.
+        Used when that person is forgotten. Returns True if there was something."""
+        person_id = str(person_id or "")
+
+        if not person_id:
+            return False
+
+        had = self._own_state(person_id) is not None
+        self.memory.forget_fact(
+            PERSON_STYLE_PREFIX + person_id
+        )
+        self._own[person_id] = None
+
+        return had
+
+    def person_view(
+        self,
+        person_id: str,
+    ) -> dict[str, Any]:
+        """For the People screen: does this person have a style of their own, and in plain words."""
+        own = self._own_state(str(person_id))
+
+        return {
+            "own": own is not None,
+            "words": describe(
+                own if own is not None else self._shared
+            ),
+        }
+
+    def shared_view(self) -> dict[str, Any]:
+        return {"words": describe(self._shared)}
 
     def adjust(
         self,
@@ -169,8 +394,27 @@ class AdaptivePersonality:
                 ),
             }
 
+        if self._is_guest():
+            return {
+                "changed": False,
+                "reason": (
+                    "she does not learn "
+                    "a style from a guest"
+                ),
+            }
+
+        # A person who has no style of their own yet starts from the shared one.
+        # The copy is only kept (and saved) if something really changes.
+        person_id = self._person_id()
+        target = self.state
+
+        if person_id and self._own_state(person_id) is None:
+            target = PersonalityState(
+                **self._shared.to_dict()
+            )
+
         applied = {}
-        before = self.state.to_dict()
+        before = target.to_dict()
 
         for name, delta in deltas.items():
             if name not in TRAITS:
@@ -187,7 +431,7 @@ class AdaptivePersonality:
             new_value = _clamp(
                 name,
                 getattr(
-                    self.state,
+                    target,
                     name,
                 )
                 + d,
@@ -196,12 +440,12 @@ class AdaptivePersonality:
             if (
                 new_value
                 != getattr(
-                    self.state,
+                    target,
                     name,
                 )
             ):
                 setattr(
-                    self.state,
+                    target,
                     name,
                     new_value,
                 )
@@ -213,6 +457,9 @@ class AdaptivePersonality:
                 )
 
         if applied:
+            if person_id:
+                self._own[person_id] = target
+
             self.save()
 
             if self.audit:
@@ -225,8 +472,9 @@ class AdaptivePersonality:
                         ),
                         "applied": applied,
                         "state": (
-                            self.state.to_dict()
+                            target.to_dict()
                         ),
+                        **({"for": "person"} if person_id else {}),
                     },
                 )
 
@@ -234,7 +482,7 @@ class AdaptivePersonality:
             "changed": bool(applied),
             "applied": applied,
             "state": (
-                self.state.to_dict()
+                target.to_dict()
             ),
         }
 
@@ -242,7 +490,7 @@ class AdaptivePersonality:
         self,
         text: str,
     ) -> None:
-        if not self.enabled:
+        if not self.enabled or self._is_guest():
             return
 
         self.turns_observed += 1

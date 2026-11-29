@@ -380,6 +380,52 @@
     } finally { moving = false; drawOwn(); }
   }
 
+  /* ---------- how she talks to each person ---------- */
+  let styles = null, styleMsg = "", styleBusy = false;   // styles: the last answer of GET /v1/personality/people, or null
+
+  const wordsHtml = (words) => `<ul class="style-words">` + (words || []).map((w) => `<li><span class="muted">${esc(w.label)}</span> <strong>${esc(w.value)}</strong></li>`).join("") + `</ul>`;
+
+  function drawStyle() {
+    const list = $("#styleList");
+    if (!styles) { list.innerHTML = ""; return; }
+    const people = (styles.people || []).map((x) =>
+      `<li class="style-row" data-style-row="${esc(x.person_id)}"><div class="style-who"><strong>${esc(x.name)}</strong> ` +
+      (x.own ? `<span class="badge accent">Her own style</span>` : `<span class="badge">Uses the shared style</span>`) + `</div>` +
+      wordsHtml(x.words) +
+      (x.own ? `<button type="button" class="btn sm" data-style-reset="${esc(x.person_id)}" aria-label="Start over for ${esc(x.name)}"${styleBusy ? " disabled" : ""}>${icon("rotate-ccw", "i-sm")}<span>Start over</span></button>` : "") +
+      `</li>`);
+    const shared = `<li class="style-row" data-style-row="shared"><div class="style-who"><strong>Everyone else</strong> <span class="muted">When no one is picked, and for guests</span></div>${wordsHtml((styles.shared || {}).words)}</li>`;
+    list.innerHTML = people.join("") + shared;
+  }
+
+  async function loadStyle() {
+    try {
+      styles = await IRAS.api("/v1/personality/people");
+      $("#styleHint").textContent = (styles.people || []).length ? styleMsg : "She does not know anyone yet. Teach her a face or a voice above.";
+    } catch (e) {
+      styles = null;
+      $("#styleHint").textContent = "Could not load how she talks to each person. " + (e.message || "");
+    }
+    drawStyle();
+  }
+
+  async function startOver(id) {
+    const who = ((styles && styles.people) || []).find((x) => x.person_id === id);
+    if (!who || styleBusy) return;
+    if (!window.confirm("Start over for " + who.name + "?\n\nShe forgets how " + who.name + " liked her to talk and goes back to how she starts out. Nothing else about " + who.name + " changes, and nobody else's style changes.")) return;
+    styleBusy = true; styleMsg = ""; drawStyle();
+    $("#styleHint").textContent = "Starting over…";
+    try {
+      await IRAS.api("/v1/personality/people/" + encodeURIComponent(id) + "/reset", { method: "POST" });
+      styleMsg = "She is back to how she starts out with " + who.name + ".";
+      toast(styleMsg, { icon: "check", timeout: 7000 });
+    } catch (e) {
+      styleMsg = "Could not start over. " + (e.message || "");
+      toast(styleMsg, { icon: "cloud-off", timeout: 7000 });
+    } finally { styleBusy = false; }
+    await loadStyle();   // the new words, then the message
+  }
+
   async function refresh() {
     try {
       const [s, p] = await Promise.all([IRAS.api("/v1/identity/status"), IRAS.api("/v1/identity/people")]);
@@ -397,12 +443,15 @@
       }
       $("#faceList").innerHTML = withFace.map((x) => row(x, x.faces, "picture", "data-forget")).join("");
       $("#voiceList").innerHTML = withVoice.map((x) => row(x, x.voices, "recording", "data-forget-voice")).join("");
+      if (!styleBusy) loadStyle();
     } catch (e) {
       const m = e.message || "Cannot reach your server.";
       $("#faceHint").textContent = m;
       $("#voiceHint").textContent = m;
       known = []; drawOwn();
       $("#ownHint").textContent = m;
+      styles = null; drawStyle();
+      $("#styleHint").textContent = m;
     }
   }
 
@@ -425,6 +474,10 @@
       if (c) moveMemories(c.dataset.claim, "claim");
       else if (s) moveMemories(s.dataset.share, "share");
     });
+    $("#styleList").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-style-reset]");
+      if (b) startOver(b.dataset.styleReset);
+    });
     $("#faceList").addEventListener("click", (e) => {
       const b = e.target.closest("[data-forget]");
       if (b) forget(b.dataset.forget, "face", "Forget this face? Every faceprint of them is deleted.");
@@ -434,7 +487,7 @@
       if (b) forget(b.dataset.forgetVoice, "voice", "Forget this voice? Every voiceprint of them is deleted.");
     });
     bus.on("view", (e) => {
-      if (e.view === "identity") { ownMsg = ""; refresh(); return; }
+      if (e.view === "identity") { ownMsg = ""; styleMsg = ""; refresh(); return; }
       if (stream) stopCam();
       if (stopRecording) stopRecording();
     });

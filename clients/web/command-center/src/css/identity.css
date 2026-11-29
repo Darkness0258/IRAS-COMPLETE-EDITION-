@@ -49,6 +49,12 @@
 .own-row .grow { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
 .own-card .hint { margin-top: 0; min-height: 1.2em; }
 
+.style-list:empty { display: none; }
+.style-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 0; border-top: 1px solid var(--line); }
+.style-who { flex: 1 1 200px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; overflow-wrap: anywhere; }
+.style-words { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: var(--fs-14); }
+.style-words li { white-space: nowrap; }
+
 .unlocks { padding: var(--s-5); border-radius: var(--r-xl); display: grid; gap: var(--s-4); }
 .unlocks ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); }
 .unlocks li { display: flex; gap: 14px; align-items: flex-start; }

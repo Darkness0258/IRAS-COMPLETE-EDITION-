@@ -1,10 +1,14 @@
 """Test server for browser-test.cjs: the real IRAS server, on a throwaway data folder.
 
-Every route the screens call is the real one. Only three things differ, and only here:
+Every route the screens call is the real one. Only four things differ, and only here:
   - the data folder is new and empty (in the temp folder), so your own data is never touched,
     and no database from your .env is used
   - any https calendar link gives back one small fixed calendar, so nothing is downloaded
   - the model setting is a placeholder, because this test never talks to a model
+  - two helper routes under /qa/ (they need the same token). She learns how a person likes her to
+    talk from chat messages, and this test never talks to a model, so /qa/teach-style teaches a
+    style through the same code the chat uses. /qa/style-keys lists the saved style settings, to
+    check that forgetting a person forgets their style.
 It serves clients/web, like the real server does.
 
     python clients/web/command-center/qa/test_server.py --port 8765 --token-file /tmp/iras-qa-token
@@ -95,6 +99,34 @@ def main() -> None:
 
     agenda.clean_url = check_link
     agenda.AgendaService.__init__ = init
+
+    from fastapi import Header, HTTPException
+
+    import iras.cloud_api as cloud
+    from iras.identity import scope as people_scope
+
+    def qa_only(authorization: str | None) -> None:
+        if authorization != f"Bearer {token}":
+            raise HTTPException(status_code=401, detail="The test token is needed.")
+
+    @app.post("/qa/teach-style")
+    def teach_style(body: dict, authorization: str | None = Header(default=None)):
+        """body: { text, times, person_id | guest }. Teaches her a style the way a chat message does."""
+        qa_only(authorization)
+        if body.get("person_id"):
+            who = people_scope.Scope("person", str(body["person_id"]))
+        else:
+            who = people_scope.Scope("guest") if body.get("guest") else people_scope.Scope()
+        with people_scope.use(who):
+            for _ in range(max(1, min(int(body.get("times", 1)), 20))):
+                cloud.runtime.personality.observe_user(str(body.get("text", "")))
+        return {"ok": True}
+
+    @app.get("/qa/style-keys")
+    def style_keys(authorization: str | None = Header(default=None)):
+        qa_only(authorization)
+        rows = cloud.runtime.memory.all_facts(500)
+        return {"keys": sorted(str(r["key"]) for r in rows if str(r["key"]).startswith(people_scope.PERSON_STYLE_PREFIX))}
 
     print(f"test server ready on http://127.0.0.1:{args.port}  (data folder: {scratch})", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")

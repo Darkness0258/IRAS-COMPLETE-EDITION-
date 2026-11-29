@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 /* ==========================================================================
-   Browser test: each person's own memory, calendar and reminders.
+   Browser test: each person's own memory, calendar and reminders, and how she talks to each person.
 
    It opens the real page in a real Chrome (puppeteer-core with @sparticuz/chromium),
    against the test server in qa/test_server.py, and checks the Memory, Identity and
@@ -433,9 +433,14 @@ async function voiceTurn(page, kit, o = {}) {
     await page.click("#memAdd");
     check("saving as shared puts it in default", await until(async () => (await mems("default")).some((m) => m.text.includes("saved as shared from the screen"))));
 
-    /* the node card names the owner */
-    await page.evaluate(() => document.querySelector("#memList .mem-item[data-go]:not([data-go='you'])").click());
-    check("the memory card says whose memory it is", await until(async () => /Whose memory/.test(await innerText(page, "#nodeCard")) && (await page.$("#nodeCard .badge.owner")) !== null, 5000), await innerText(page, "#nodeCard"));
+    /* the node card names the owner. The page reloads its list a moment after a save, and the reload clears what is selected.
+       On a slow computer the click can land just before it, so click again until the card shows (update 9: this check used to click once). */
+    const cardShown = await until(async () => {
+      if (!/Whose memory/.test(await innerText(page, "#nodeCard"))) await page.evaluate(() => { const b = document.querySelector("#memList .mem-item[data-go]:not([data-go='you'])"); if (b) b.click(); });
+      await sleep(150);
+      return /Whose memory/.test(await innerText(page, "#nodeCard")) && (await page.$("#nodeCard .badge.owner")) !== null;
+    }, 6000, 100);
+    check("the memory card says whose memory it is", cardShown, await innerText(page, "#nodeCard"));
 
     /* a person made while the page is open is in the choices as soon as the Identity screen has looked */
     const carol = await makePerson("QA Carol");
@@ -503,6 +508,77 @@ async function voiceTurn(page, kit, o = {}) {
 
     await shot(page, "identity-desktop");
     await axeRun(page, "Identity (desktop)");
+    await ctx.close();
+  });
+
+  /* ------------------------------------------------- How she talks to each person */
+  await section("Identity screen: how she talks to each person", async () => {
+    const { page, ctx } = await openPage(browser, DESKTOP);
+    await go(page, "identity");
+    await until(() => page.$$eval("#styleList .style-row", (e) => e.length >= 3));
+    const rows = () => page.$$eval("#styleList .style-row", (e) => e.map((r) => ({ id: r.dataset.styleRow, text: r.innerText.replace(/\s+/g, " ").trim() })));
+    const of = (list, id) => (list.find((r) => r.id === id) || { text: "" }).text;
+    const wordsOf = async (id) => ((await api("GET", "/v1/personality/people")).people.find((x) => x.person_id === id) || { words: [] }).words.map((w) => w.value).join(" / ");
+    const reopen = async () => { await go(page, "home"); await go(page, "identity"); await until(() => page.$$eval("#styleList .style-row", (e) => e.length >= 3)); };
+
+    check("the card has an h2 with the right title", (await page.$eval("#styleTitle", (e) => e.tagName + ":" + e.textContent.trim())) === "H2:How she talks to each person");
+    let list = await rows();
+    check("every person is listed, and Everyone else comes last", of(list, alice.person_id).includes("QA Alice") && of(list, bob.person_id).includes("QA Bob") && list[list.length - 1].id === "shared" && /Everyone else/.test(of(list, "shared")), JSON.stringify(list));
+    check("nobody has learned a style yet, so each person says they use the shared one", [alice, bob].every((x) => /Uses the shared style/.test(of(list, x.person_id))), JSON.stringify(list));
+    check("the words are plain", /Answers Short Jokes A little Warmth Very warm Tone Casual/.test(of(list, "shared")), of(list, "shared"));
+    check("there is no Start over button while nobody has a style of their own", (await page.$$("[data-style-reset]")).length === 0);
+
+    /* Alice teaches her: only Alice changes */
+    await api("POST", "/qa/teach-style", { person_id: alice.person_id, text: "make it short and simple", times: 4 });
+    await reopen();
+    await until(() => page.$("[data-style-reset='" + alice.person_id + "']"));
+    list = await rows();
+    check("Alice now has her own style, and her answers are shorter", /Her own style/.test(of(list, alice.person_id)) && /Answers Very short/.test(of(list, alice.person_id)), of(list, alice.person_id));
+    check("Bob and the shared style did not change", /Uses the shared style/.test(of(list, bob.person_id)) && /Answers Short Jokes/.test(of(list, bob.person_id)) && /Answers Short Jokes/.test(of(list, "shared")), of(list, bob.person_id) + " | " + of(list, "shared"));
+    const label = await page.$eval("[data-style-reset='" + alice.person_id + "']", (e) => [e.textContent.trim(), e.getAttribute("aria-label")]);
+    check("the button says Start over and names the person for a screen reader", label[0] === "Start over" && /QA Alice/.test(label[1]), JSON.stringify(label));
+    check("only the person with a style of their own has the button", (await page.$$("[data-style-reset]")).length === 1);
+
+    /* a guest teaches her nothing */
+    await api("POST", "/qa/teach-style", { guest: true, text: "make it short and simple", times: 6 });
+    await reopen();
+    list = await rows();
+    check("a guest does not change the shared style", /Answers Short Jokes A little/.test(of(list, "shared")), of(list, "shared"));
+
+    /* Start over: the question names who, No changes nothing, Yes takes only Alice back */
+    let asked = nextDialog(page, false);
+    await page.click("[data-style-reset='" + alice.person_id + "']");
+    const msg = await asked;
+    check("Start over asks first, and names who", /Start over for QA Alice\?/.test(msg) && /nobody else's style changes/i.test(msg), msg.replace(/\n/g, " / "));
+    await sleep(400);
+    check("answering No changes nothing", /^Very short/.test(await wordsOf(alice.person_id)), await wordsOf(alice.person_id));
+    asked = nextDialog(page, true);
+    await page.click("[data-style-reset='" + alice.person_id + "']");
+    await asked;
+    const back = await until(async () => /^Short/.test(await wordsOf(alice.person_id)));
+    check("answering Yes takes Alice back to how she starts out", !!back, await wordsOf(alice.person_id));
+    const said = await until(async () => /back to how she starts out with QA Alice/.test(await innerText(page, "#styleHint")), 6000, 100);
+    check("the screen says what happened", !!said, await innerText(page, "#styleHint"));
+    check("Bob did not change", /^Short \/ A little/.test(await wordsOf(bob.person_id)), await wordsOf(bob.person_id));
+
+    /* Bob wants something else: his own style, and Alice keeps hers */
+    await api("POST", "/qa/teach-style", { person_id: bob.person_id, text: "be serious, stop joking", times: 6 });
+    await reopen();
+    list = await rows();
+    check("Bob's own style has fewer jokes, and Alice's did not follow", /Her own style/.test(of(list, bob.person_id)) && /Jokes (None|Rare)/.test(of(list, bob.person_id)) && /Jokes A little/.test(of(list, alice.person_id)), of(list, bob.person_id) + " | " + of(list, alice.person_id));
+
+    /* forgetting a person forgets their style, and only theirs */
+    const dave = await makePerson("QA Dave");
+    await api("POST", "/qa/teach-style", { person_id: dave.person_id, text: "make it short and simple", times: 3 });
+    const withDave = (await api("GET", "/qa/style-keys")).keys;
+    await api("DELETE", "/v1/identity/people/" + encodeURIComponent(dave.person_id));
+    const afterDave = (await api("GET", "/qa/style-keys")).keys;
+    check("forgetting a person also forgets their style, and nobody else's", withDave.some((k) => k.endsWith(dave.person_id)) && !afterDave.some((k) => k.endsWith(dave.person_id)) && afterDave.some((k) => k.endsWith(alice.person_id)) && afterDave.some((k) => k.endsWith(bob.person_id)), JSON.stringify([withDave.length, afterDave.length]));
+
+    check("the setting never shows up as a memory", !texts(await mems("")).some((t) => /personality/i.test(t)));
+    await reopen();
+    await shot(page, "identity-styles-desktop");
+    await axeRun(page, "Identity: how she talks (desktop)");
     await ctx.close();
   });
 
@@ -1044,10 +1120,14 @@ async function voiceTurn(page, kit, o = {}) {
 
       await go(page, "identity");
       await until(() => page.$$eval("#ownList .own-row", (e) => e.length >= 2));
+      await until(() => page.$$eval("#styleList .style-row", (e) => e.length >= 3));
       check(tag + " Identity: nothing sticks out sideways", await noSideways(page));
+      check(tag + " Identity: every Start over button is inside the screen", await page.$$eval("#styleList button", (bs) => bs.length > 0 && bs.every((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth + 1; })));
       check(tag + " Identity: both buttons of every person are inside the screen", await page.$$eval("#ownList button", (bs) => bs.every((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth + 1; })));
       await page.$eval("#ownCard", (e) => e.scrollIntoView({ block: "start" }));
       await shot(page, "identity-" + tag);
+      await page.$eval("#styleCard", (e) => e.scrollIntoView({ block: "start" }));
+      await shot(page, "identity-styles-" + tag);
       await axeRun(page, "Identity (" + tag + ")");
 
       await go(page, "agents");
@@ -1103,7 +1183,10 @@ async function voiceTurn(page, kit, o = {}) {
     await axeRun(page, "Memory list (dark)");
     await go(page, "identity");
     await until(() => page.$$eval("#ownList .own-row", (e) => e.length >= 2));
+    await until(() => page.$$eval("#styleList .style-row", (e) => e.length >= 3));
     await axeRun(page, "Identity (dark)");
+    await page.$eval("#styleCard", (e) => e.scrollIntoView({ block: "start" }));
+    await shot(page, "identity-styles-dark");
     await go(page, "agents");
     await page.click("#addReminder");
     await page.waitForSelector("#remindDlg[open]");

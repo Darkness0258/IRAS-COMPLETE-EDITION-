@@ -122,6 +122,16 @@ You need two people (steps 6 and 7). If nobody else is there, teach a second nam
 - [ ] **Agents**, **Remind me**, "For" = person one, in 2 minutes. When it comes, with person one here you see the text. With person two or a guest here you only see "A private reminder for <name> is due", and nothing is spoken.
 - [ ] **Agents**, **Calendar**: a calendar with "Whose calendar?" = person one is shown on the **Right now** card only when person one is here.
 
+**How she talks to each person (update 9).** Same two people. This part needs the AI model, so Render must be live.
+
+- [ ] **Identity**, "How she talks to each person": every person is listed, and the last row is **Everyone else**. A person she has not learned a style for says **Uses the shared style**. Each row has four words: Answers, Jokes, Warmth, Tone.
+- [ ] On **Home**, pick person one in **Who is here**. Chat with her and write these 5 or 6 times, in any order: `keep it short` and `be serious, stop joking`. Open **Identity** again. Person one now says **Her own style**, and the words moved (for example Answers: Very short, or Jokes: Rare).
+- [ ] Person two must **not** have changed. Still **Uses the shared style**, and the words are the same as before.
+- [ ] Pick **A guest is here** and write `keep it short` a few times. Nothing changes, not even in **Everyone else**.
+- [ ] Press **Start over** for person one. It asks first and names the person. Say Yes. Only person one goes back to the starting words (Short, A little, Very warm, Casual).
+- [ ] Optional: forget person two with the bin button (see the note above). Then teach them again. Their row starts new, with **Uses the shared style**.
+- Please know: she learns this from what you write, the way she did before. Now it is kept for each person. For one person who never picks anyone, nothing changes.
+
 ## 11. The apps (30 minutes)
 
 **Android**
@@ -161,7 +171,7 @@ Test day results
 7  Voice ID (percent when it is me / when it is not):
 8  Voice check while I talk:
 9  Right now (card, switch, guest, phone):
-10 Update 6 screens (website):
+10 Update 6 screens, and how she talks to each person (website):
 11 Android app:
 11 Windows app:
 ```

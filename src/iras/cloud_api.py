@@ -108,6 +108,7 @@ from iras.agenda.routes import register_agenda_routes
 from iras.identity import scope as people_scope
 from iras.identity.context import hint as build_speaker_hint, resolve as resolve_speaker
 from iras.right_now import message_for as right_now_message, register_right_now_routes
+from iras.personality.routes import register_personality_routes
 from iras.identity.routes import register_identity_routes
 from iras.identity.store import IdentityStore
 from iras.voice.gemini_tts import (
@@ -5220,10 +5221,14 @@ class _MemoryOps:
     def share(self, person_id: str) -> dict:
         return people_scope.share(runtime.memory, v5_runtime.semantic_memory, person_id)
 
+    def forget_style(self, person_id: str) -> None:
+        runtime.personality.forget_person(person_id)
+
 
 register_identity_routes(app, _authorized, lambda: v5_runtime.db, memory_ops=_MemoryOps())
 register_agenda_routes(app, _authorized, lambda: v5_runtime)
 register_right_now_routes(app, _authorized, lambda: v5_runtime)
+register_personality_routes(app, _authorized, lambda: runtime.personality, lambda: v5_runtime.db)
 
 if web_dir:
     app.mount(

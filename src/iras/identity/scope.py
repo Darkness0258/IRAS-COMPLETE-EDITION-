@@ -23,6 +23,7 @@ from typing import Any
 FACT_PREFIX = "p:"
 NAMESPACE_PREFIX = "person:"
 SYSTEM_FACT_PREFIX = "iras."  # her own settings (for example the personality). Never claimed, never hidden.
+PERSON_STYLE_PREFIX = "iras.personality.person."  # how she talks to one person (see iras.personality). Never shown as a fact.
 SHARED_NAMESPACE = "shared"  # for things the whole household may know
 SEARCH_SPREAD = 5  # ask for more rows than needed, because some are dropped for being someone else's
 
@@ -89,6 +90,8 @@ def visible_facts(rows: list[dict], scope: Scope | None = None) -> list[dict]:
         return []
     out = []
     for row in rows:
+        if str(row.get("key", "")).startswith(PERSON_STYLE_PREFIX):
+            continue  # one person's talking style is a setting, not a fact, so nobody sees it as one
         owner, bare = split_key(str(row.get("key", "")))
         if owner and not (scope.kind == "person" and owner == scope.person_id):
             continue  # someone else's, or nobody is named

@@ -99,22 +99,32 @@ def register_identity_routes(app, authorize: Callable[[str | None], Any], get_db
         except ValueError as exc:
             failure(exc)
 
+    def forget_style_if_gone(person_id: str) -> None:
+        """When a person is gone (deleted, or their last face and voice were forgotten),
+        what she learned about how they like her to talk goes too."""
+        forget = getattr(memory_ops, "forget_style", None)
+        if forget is not None and store().person(person_id) is None:
+            forget(person_id)
+
     @app.delete("/v1/identity/people/{person_id}")
     def identity_delete_person(person_id: str, authorization: str | None = Header(default=None)):
         authorize(authorization)
         store().delete_person(person_id)
+        forget_style_if_gone(person_id)
         return {"deleted": person_id}
 
     @app.delete("/v1/identity/people/{person_id}/face")
     def identity_forget_face(person_id: str, authorization: str | None = Header(default=None)):
         authorize(authorization)
         store().forget_face(person_id)
+        forget_style_if_gone(person_id)
         return {"forgot": "face", "person_id": person_id}
 
     @app.delete("/v1/identity/people/{person_id}/voice")
     def identity_forget_voice(person_id: str, authorization: str | None = Header(default=None)):
         authorize(authorization)
         store().forget_voice(person_id)
+        forget_style_if_gone(person_id)
         return {"forgot": "voice", "person_id": person_id}
 
     @app.post("/v1/identity/face/enroll")
