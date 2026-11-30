@@ -38,6 +38,17 @@ def is_reminder(prompt: str) -> bool:
     return parse(prompt) is not None
 
 
+def owned_by(prompt: str, owner: str) -> bool:
+    """True when `prompt` is a reminder that belongs to this one person. A reminder for everyone belongs to nobody."""
+    parsed = parse(prompt)
+    return bool(owner) and parsed is not None and parsed[0] == str(owner)
+
+
+def notice_title(name: str = "") -> str:
+    """The title of the notice for a reminder that belongs to a person ('Reminder for Sara')."""
+    return "Reminder for " + (str(name or "").strip() or "someone")
+
+
 def deliver(prompt: str, row: dict[str, Any], notifications: Any, mobile: Any = None, owner_name: Callable[[str], str | None] | None = None) -> str | None:
     """Send the reminder. Returns None when `prompt` is not a reminder.
 
@@ -54,7 +65,7 @@ def deliver(prompt: str, row: dict[str, Any], notifications: Any, mobile: Any = 
             name = str((owner_name(owner) if owner_name else "") or "").strip()
         except Exception:
             name = ""
-    title = ("Reminder for " + (name or "someone")) if owner else "Reminder"
+    title = notice_title(name) if owner else "Reminder"
     notifications.notify(title, text, severity="info", channel="browser")
     if mobile is not None:
         payload = {"text": text, "schedule_id": (row or {}).get("job_id")}  # for everyone: exactly as before

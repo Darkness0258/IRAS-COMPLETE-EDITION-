@@ -22,7 +22,7 @@ NAMES = [
     "Know who is speaking by voice", "Checked who is speaking", "A guest is here",
     "Tell her what is going on around her", "Right now", "Live activity", "Next event", "Reminders due", "Who is here", "Hidden for a guest",
     "What should IRAS remember?", "Whose memory?", "Save to memory", "Each person's own memories",
-    "Make the old memories mine", "Share all of their memories",
+    "Make the old memories mine", "Share all of their memories", "Forget completely",
     "How she talks to each person", "Uses the shared style", "Her own style", "Everyone else", "Start over",
     "Remind me", "What should she remind you about?", "When?", "Set reminder", "A private reminder for",
     "Synced",
@@ -31,7 +31,7 @@ NAMES = [
 
 def test_it_covers_everything_that_is_still_untested():
     low = DOC.lower()
-    for thing in ("render", "android", "windows", "gemini", "calendar", "face id", "voice id", "update 6", "update 7", "update 8", "update 9", "right now", "the voice check"):
+    for thing in ("render", "android", "windows", "gemini", "calendar", "face id", "voice id", "update 6", "update 7", "update 8", "update 9", "update 10", "right now", "the voice check"):
         assert thing in low, thing
     for step in ("Put it live on Render", "Start the two builds", "Check everything", "Her voice (Gemini)", "Your calendar link",
                  "Face ID with the webcam", "Voice ID with your microphone", "The voice check while you talk", "Right now (update 8)",

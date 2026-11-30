@@ -5,10 +5,12 @@ Every route the screens call is the real one. Only four things differ, and only 
     and no database from your .env is used
   - any https calendar link gives back one small fixed calendar, so nothing is downloaded
   - the model setting is a placeholder, because this test never talks to a model
-  - two helper routes under /qa/ (they need the same token). She learns how a person likes her to
+  - four helper routes under /qa/ (they need the same token). She learns how a person likes her to
     talk from chat messages, and this test never talks to a model, so /qa/teach-style teaches a
     style through the same code the chat uses. /qa/style-keys lists the saved style settings, to
-    check that forgetting a person forgets their style.
+    check that forgetting a person forgets their style. In the same way /qa/teach-fact saves a fact
+    for one person (a model would do that with a tool) and /qa/fact-keys lists the keys of every
+    saved fact, to check that forgetting a person completely forgets their facts and only theirs.
 It serves clients/web, like the real server does.
 
     python clients/web/command-center/qa/test_server.py --port 8765 --token-file /tmp/iras-qa-token
@@ -127,6 +129,19 @@ def main() -> None:
         qa_only(authorization)
         rows = cloud.runtime.memory.all_facts(500)
         return {"keys": sorted(str(r["key"]) for r in rows if str(r["key"]).startswith(people_scope.PERSON_STYLE_PREFIX))}
+
+    @app.post("/qa/teach-fact")
+    def teach_fact(body: dict, authorization: str | None = Header(default=None)):
+        """body: { person_id, key, value }. Saves a fact for one person, the way her tool does."""
+        qa_only(authorization)
+        with people_scope.use(people_scope.Scope("person", str(body["person_id"]))):
+            people_scope.remember_fact(cloud.runtime.memory, str(body["key"]), str(body["value"]))
+        return {"ok": True}
+
+    @app.get("/qa/fact-keys")
+    def fact_keys(authorization: str | None = Header(default=None)):
+        qa_only(authorization)
+        return {"keys": sorted(str(r["key"]) for r in cloud.runtime.memory.all_facts(500))}
 
     print(f"test server ready on http://127.0.0.1:{args.port}  (data folder: {scratch})", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")

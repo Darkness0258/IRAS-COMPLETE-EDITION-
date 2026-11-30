@@ -114,7 +114,7 @@ You need step 5 (your calendar). Use **Home** on your PC.
 
 ## 10. The update 6 screens, on the website (15 minutes)
 
-You need two people (steps 6 and 7). If nobody else is there, teach a second name with your own face, only for this test. Face ID will then say "not sure" for you. Do this step last, and forget the second name afterwards with the bin buttons.
+You need two people (steps 6 and 7). If nobody else is there, teach a second name with your own face, only for this test. Face ID will then say "not sure" for you. Do this step last, and forget the second name afterwards with **Forget completely** (the last part of this step).
 
 - [ ] **Memory**, "What should IRAS remember?": write `I like green tea`, "Whose memory?" = person one. **Save to memory**. Do it again for person two.
 - [ ] The list says whose each memory is. "Show" lets you see one person's memories only.
@@ -131,6 +131,17 @@ You need two people (steps 6 and 7). If nobody else is there, teach a second nam
 - [ ] Press **Start over** for person one. It asks first and names the person. Say Yes. Only person one goes back to the starting words (Short, A little, Very warm, Casual).
 - [ ] Optional: forget person two with the bin button (see the note above). Then teach them again. Their row starts new, with **Uses the shared style**.
 - Please know: she learns this from what you write, the way she did before. Now it is kept for each person. For one person who never picks anyone, nothing changes.
+
+**Forget a person completely (update 10).** Use the second name you taught only for this test. This part needs only your server, not the AI model. Do it at the very end of this step, because it cannot be undone.
+
+- [ ] First give person two some things of their own: a memory (**Memory**, "Whose memory?" = person two), a reminder for person two in 20 minutes (**Agents**, **Remind me**), and a calendar for person two (**Agents**, **Calendar**, "Whose calendar?" = person two).
+- [ ] **Identity**, "Each person's own memories": every person has a **Forget completely** button, next to the two others.
+- [ ] Press **Forget completely** for person two. A question comes up. It names person two and lists, with numbers, what will go: their face and voice, their name, their memories and facts, their calendar, their reminders (and how many have not gone off yet), and how she talks to them. It shows none of what she knows. It says that shared things stay, and that it cannot be undone.
+- [ ] Press Cancel. Nothing is deleted: the memory is still on **Memory** and the reminder is still on **Agents**.
+- [ ] Press it again and say OK. A message tells you what was deleted. Person two is now gone from every list: **Identity** (faces, voices, memories, how she talks), **Memory** ("Whose memory?"), **Agents** ("For" and "Whose calendar?"). If person two was in **Who is here**, it says "Who is here?" again.
+- [ ] Person one is as before: their memory, calendar, reminder and how she talks to them. The shared memories are still there.
+- [ ] The bin button next to a face or a voice still forgets only that face or voice. If it is the last one of a person, its question warns you that their memories and reminders would stay, and tells you to use **Forget completely**.
+- Please know: chats are not saved for one person, so what was said in a chat stays in the chat history. The audit log keeps only an id number for each chat, never a name.
 
 ## 11. The apps (30 minutes)
 
@@ -171,7 +182,7 @@ Test day results
 7  Voice ID (percent when it is me / when it is not):
 8  Voice check while I talk:
 9  Right now (card, switch, guest, phone):
-10 Update 6 screens, and how she talks to each person (website):
+10 Update 6 screens, how she talks to each person, and Forget completely (website):
 11 Android app:
 11 Windows app:
 ```

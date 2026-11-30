@@ -194,6 +194,38 @@ class PostgresMemoryStore:
             (key,),
         )
 
+    def count_facts_with_prefix(self, prefix):
+        """How many facts have a key that starts with `prefix`.
+        substr() and not LIKE: an underscore in a person id is not a wildcard."""
+        if not prefix:
+            raise ValueError("A prefix is needed.")
+
+        row = self._run(
+            "SELECT COUNT(*) AS n "
+            "FROM facts "
+            "WHERE substr(key, 1, %s::integer) = %s",
+            (len(prefix), prefix),
+            fetch="one",
+        )
+
+        return int((row or {}).get("n") or 0)
+
+    def forget_facts_with_prefix(self, prefix):
+        """Delete every fact whose key starts with `prefix`. Returns how many went."""
+        if not prefix:
+            raise ValueError("A prefix is needed.")
+
+        with self._lock:
+            count = self.count_facts_with_prefix(prefix)
+
+            self._run(
+                "DELETE FROM facts "
+                "WHERE substr(key, 1, %s::integer) = %s",
+                (len(prefix), prefix),
+            )
+
+        return count
+
     def get_fact(
         self,
         key,

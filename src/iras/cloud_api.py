@@ -105,11 +105,13 @@ from iras.software_installer import (
 from iras.config import Settings
 from iras.v5 import build_v5_runtime
 from iras.agenda.routes import register_agenda_routes
+from iras.agenda.service import get_service as get_agenda_service
 from iras.identity import scope as people_scope
 from iras.identity.context import hint as build_speaker_hint, resolve as resolve_speaker
 from iras.right_now import message_for as right_now_message, register_right_now_routes
 from iras.personality.routes import register_personality_routes
 from iras.identity.routes import register_identity_routes
+from iras.identity import forget as person_forget
 from iras.identity.store import IdentityStore
 from iras.voice.gemini_tts import (
     synthesize as gemini_synthesize,
@@ -5223,6 +5225,24 @@ class _MemoryOps:
 
     def forget_style(self, person_id: str) -> None:
         runtime.personality.forget_person(person_id)
+
+    # Forget a person completely: face, voice, name, their own memories and facts, calendars, reminders.
+    def _forgetting(self) -> "person_forget.Parts":
+        return person_forget.Parts(
+            identity=IdentityStore(v5_runtime.db),
+            facts=runtime.memory,
+            semantic=v5_runtime.semantic_memory,
+            scheduler=v5_runtime.scheduler,
+            agenda=get_agenda_service(v5_runtime),
+            personality=runtime.personality,
+            db=v5_runtime.db,
+        )
+
+    def forget_preview(self, person_id: str) -> dict:
+        return person_forget.preview(person_id, self._forgetting())
+
+    def forget_everything(self, person_id: str) -> dict:
+        return person_forget.forget_everything(person_id, self._forgetting())
 
 
 register_identity_routes(app, _authorized, lambda: v5_runtime.db, memory_ops=_MemoryOps())

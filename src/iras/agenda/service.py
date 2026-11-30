@@ -185,6 +185,30 @@ class AgendaService:
                     if job.get("prompt") == SYNC_PROMPT:
                         self.scheduler.cancel(job["job_id"])
 
+    def forget_owner(self, owner: str) -> dict:
+        """Forget every calendar that belongs to one person. The calendar link (a secret) goes with it, and so
+        do the reminder records and the reminders the calendar made (really deleted, not just switched off).
+        Calendars for everyone and other people's calendars are never touched. Returns how many went."""
+        owner = clean_owner(owner)
+        if not owner:
+            raise AgendaError("Say whose calendars to forget. The shared ones are never forgotten this way.")
+        calendars = reminders = 0
+        with self._lock:  # the sync cannot make a new reminder for a calendar while it is being removed
+            for row in [r for r in self._rows() if (r.get("owner") or "") == owner]:
+                for old in self.db.execute("SELECT key, job_id FROM agenda_reminders WHERE feed_id=?", (row["feed_id"],), fetch="all") or []:
+                    old = dict(old)
+                    self.scheduler.delete(old["job_id"])
+                    self.db.execute("DELETE FROM agenda_reminders WHERE key=?", (old["key"],))
+                    reminders += 1
+                self.db.execute("DELETE FROM agenda_feeds WHERE feed_id=?", (row["feed_id"],))
+                self._cache.pop(row["feed_id"], None)
+                calendars += 1
+            if calendars and not self._rows():
+                for job in self.scheduler.list(enabled_only=True):
+                    if job.get("prompt") == SYNC_PROMPT:
+                        self.scheduler.cancel(job["job_id"])
+        return {"calendars": calendars, "reminders": reminders}
+
     # ---------- what is coming up ----------
     def events(self, days: int = 7, owner: str | None = None) -> tuple[list[dict], list[str]]:
         """Upcoming events. `owner` None: every calendar. "": the shared ones. A person id: that person's."""

@@ -2423,7 +2423,7 @@ body[data-ready]:not(.intro-done) .rail, body[data-ready]:not(.intro-done) .topb
             <span class="ico-tile"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-brain"/></svg></span>
             <div class="grow">
               <h2 class="h3" id="ownTitle">Each person's own memories</h2>
-              <p class="muted">Memories saved before she knew anyone are shared with everyone. Give them to one person, or share a person's memories with everyone again.</p>
+              <p class="muted">Memories saved before she knew anyone are shared with everyone. Give them to one person, or share a person's memories with everyone again. You can also forget a person completely: their face, voice, name, own memories, facts, calendars and reminders.</p>
             </div>
           </header>
           <ul class="own-list" id="ownList"></ul>
@@ -2447,7 +2447,7 @@ body[data-ready]:not(.intro-done) .rail, body[data-ready]:not(.intro-done) .topb
           <ul>
             <li><svg class="i" aria-hidden="true" focusable="false"><use href="#i-users"/></svg><div><strong>Knows who is there</strong><span>Teach her more than one person. Each one is greeted by name.</span></div></li>
             <li><svg class="i" aria-hidden="true" focusable="false"><use href="#i-lock-keyhole"/></svg><div><strong>Never skips an approval</strong><span>Knowing your face or your voice is not permission. A voice can be recorded, so big actions still ask you first.</span></div></li>
-            <li><svg class="i" aria-hidden="true" focusable="false"><use href="#i-trash-2"/></svg><div><strong>You can forget anyone</strong><span>Forget a face or a voice and its numbers are gone from your server.</span></div></li>
+            <li><svg class="i" aria-hidden="true" focusable="false"><use href="#i-trash-2"/></svg><div><strong>You can forget anyone</strong><span>Forget a face or a voice and its numbers are gone from your server. To forget everything she kept about someone, use Forget completely.</span></div></li>
           </ul>
         </section>
       </section>
@@ -6720,7 +6720,8 @@ IRAS.closeDialog = closeDialog;
     $("#ownList").innerHTML = known.map((x) =>
       `<li class="own-row"><strong class="grow">${esc(x.name)}</strong>` +
       `<button type="button" class="btn sm" data-claim="${esc(x.person_id)}" aria-label="Make the old memories mine, for ${esc(x.name)}"${moving ? " disabled" : ""}>${icon("user", "i-sm")}<span>Make the old memories mine</span></button>` +
-      `<button type="button" class="btn sm" data-share="${esc(x.person_id)}" aria-label="Share all of their memories, for ${esc(x.name)}"${moving ? " disabled" : ""}>${icon("users", "i-sm")}<span>Share all of their memories</span></button></li>`).join("");
+      `<button type="button" class="btn sm" data-share="${esc(x.person_id)}" aria-label="Share all of their memories, for ${esc(x.name)}"${moving ? " disabled" : ""}>${icon("users", "i-sm")}<span>Share all of their memories</span></button>` +
+      `<button type="button" class="btn sm" data-forget-all="${esc(x.person_id)}" aria-label="Forget completely, for ${esc(x.name)}"${moving ? " disabled" : ""}>${icon("trash-2", "i-sm")}<span>Forget completely</span></button></li>`).join("");
   }
 
   /* Both buttons move many memories at once, so each one asks first and says exactly what moves. */
@@ -6749,6 +6750,80 @@ IRAS.closeDialog = closeDialog;
       $("#ownHint").textContent = ownMsg;
       toast("Could not move the memories. " + (e.message || ""), { icon: "cloud-off", timeout: 7000 });
     } finally { moving = false; drawOwn(); }
+  }
+
+  /* ---------- forget a person completely ---------- */
+  /* First the server counts what it would delete (it changes nothing). Then the question names the person and
+     says exactly what goes, with those numbers. Only a Yes sends the one call that deletes. A second press while
+     it works does nothing. The numbers are the only thing shown: never a memory, a fact or a reminder text. */
+  const joined = (a) => (a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]);
+
+  function forgetQuestion(name, p) {
+    const n = (k) => Number(p && p[k]) || 0;
+    const body = [];
+    if (n("faces")) body.push("their face (" + count(n("faces"), "picture", "pictures") + ")");
+    if (n("voices")) body.push("their voice (" + count(n("voices"), "recording", "recordings") + ")");
+    body.push("their name");
+    const lines = [joined(body)];
+    const mine = [];
+    if (n("memories")) mine.push(count(n("memories"), "memory", "memories"));
+    if (n("facts")) mine.push(count(n("facts"), "fact", "facts"));
+    if (mine.length) lines.push(joined(mine) + " that only " + name + " can use");
+    if (n("calendars")) lines.push(count(n("calendars"), "calendar", "calendars") + (n("calendars") === 1 ? " (its secret link goes too, and the reminders it made)" : " (their secret links go too, and the reminders they made)"));
+    else if (n("calendar_reminders")) lines.push(count(n("calendar_reminders"), "old reminder", "old reminders") + " that a calendar made");
+    if (n("reminders")) {
+      const w = n("reminders_waiting");
+      lines.push(count(n("reminders"), "reminder", "reminders") + (w ? " (" + w + (w === 1 ? " has" : " have") + " not gone off yet)" : ""));
+    }
+    if (p && p.style) lines.push("how she talks to " + name);
+    return "Forget " + name + " completely?\n\nI will delete, for good:\n" + lines.map((l) => "\u2022 " + l).join("\n") +
+      "\n\nShared memories, facts, calendars and reminders stay, and so does everyone else. Chats are not saved for one person, so they stay too." +
+      (mine.length ? "\n\nTo keep their memories for everyone, press Cancel and use \"Share all of their memories\" first." : "") +
+      "\n\nThis cannot be undone.";
+  }
+
+  /* The person is gone: if they were the one who is here, clear it, so the pill stops showing a name she forgot. */
+  function dropWho(id) {
+    const here = IRAS.who && IRAS.who.current();
+    if (here && here.kind === "person" && here.person_id === id) IRAS.who.clear();
+  }
+
+  async function forgetCompletely(id) {
+    const who = known.find((x) => x.person_id === id);
+    if (!who || moving) return;
+    const base = "/v1/identity/people/" + encodeURIComponent(id);
+    moving = true; ownMsg = ""; drawOwn();
+    $("#ownHint").textContent = "Checking what she knows about " + who.name + "…";
+    let plan = null;
+    try { plan = await IRAS.api(base + "/forget-preview"); }
+    catch (e) {
+      ownMsg = "Could not check what she knows about " + who.name + ". Nothing was deleted. " + (e.message || "");
+      $("#ownHint").textContent = ownMsg;
+    }
+    if (!plan || !window.confirm(forgetQuestion(who.name, plan))) {
+      if (plan) $("#ownHint").textContent = "";
+      moving = false; drawOwn();
+      return;
+    }
+    $("#ownHint").textContent = "Forgetting " + who.name + "…";
+    let ok = false;
+    try {
+      const r = await IRAS.api(base + "/forget-everything", json({ confirm: true }));
+      const d = (r && r.deleted) || {}, parts = [];
+      if (d.memories) parts.push(count(d.memories, "memory", "memories"));
+      if (d.facts) parts.push(count(d.facts, "fact", "facts"));
+      if (d.calendars) parts.push(count(d.calendars, "calendar", "calendars"));
+      if (d.reminders) parts.push(count(d.reminders, "reminder", "reminders"));
+      ownMsg = "Forgot " + who.name + " completely." + (parts.length ? " Deleted " + joined(parts) + " too." : "");
+      ok = true;
+      toast(ownMsg, { icon: "check", timeout: 7000 });
+    } catch (e) {
+      ownMsg = "Could not forget " + who.name + " completely. " + (e.message || "");
+      toast(ownMsg, { icon: "cloud-off", timeout: 9000 });
+    } finally { moving = false; drawOwn(); }   // the buttons are back at once, also when it failed
+    $("#ownHint").textContent = ownMsg;
+    await refresh();   // the list without them (or with them, if something could not be forgotten, so you can press it again)
+    if (ok) dropWho(id);
   }
 
   /* ---------- how she talks to each person ---------- */
@@ -6826,11 +6901,23 @@ IRAS.closeDialog = closeDialog;
     }
   }
 
+  /* Forgetting the last face or voice of a person removes them from this screen. Their own memories, facts,
+     calendars and reminders would stay on the server with nobody able to reach them. So the question says so. */
+  function lastOne(id, what) {
+    const x = known.find((p) => p.person_id === id);
+    if (!x || (what === "face" ? x.voices : x.faces) > 0) return "";
+    return "\n\nThis is the last thing she knows to recognise " + x.name + " by, so " + x.name + " will be gone from her list. " + x.name +
+      "'s own memories, facts, calendars and reminders would stay on your server, where you could no longer reach them. " +
+      "To remove those too, press Cancel and use \"Forget completely\" under \"Each person's own memories\".";
+  }
+
   async function forget(id, what, ask) {
-    if (!window.confirm(ask)) return;
-    try { await IRAS.api("/v1/identity/people/" + encodeURIComponent(id) + "/" + what, { method: "DELETE" }); toast("Forgotten.", { icon: "trash-2" }); }
+    if (!window.confirm(ask + lastOne(id, what))) return;
+    let ok = false;
+    try { await IRAS.api("/v1/identity/people/" + encodeURIComponent(id) + "/" + what, { method: "DELETE" }); toast("Forgotten.", { icon: "trash-2" }); ok = true; }
     catch (x) { toast("Could not forget them. " + (x.message || ""), { icon: "cloud-off", timeout: 7000 }); }
-    refresh();
+    await refresh();
+    if (ok && !known.some((p) => p.person_id === id)) dropWho(id);   // the last face or voice went, so they are gone
   }
 
   IRAS.initIdentity = function () {
@@ -6841,9 +6928,10 @@ IRAS.closeDialog = closeDialog;
     $("#voiceEnroll").addEventListener("click", teachVoice);
     $("#voiceCheck").addEventListener("click", checkVoice);
     $("#ownList").addEventListener("click", (e) => {
-      const c = e.target.closest("[data-claim]"), s = e.target.closest("[data-share]");
+      const c = e.target.closest("[data-claim]"), s = e.target.closest("[data-share]"), f = e.target.closest("[data-forget-all]");
       if (c) moveMemories(c.dataset.claim, "claim");
       else if (s) moveMemories(s.dataset.share, "share");
+      else if (f) forgetCompletely(f.dataset.forgetAll);
     });
     $("#styleList").addEventListener("click", (e) => {
       const b = e.target.closest("[data-style-reset]");

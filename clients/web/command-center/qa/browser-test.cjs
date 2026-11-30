@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 /* ==========================================================================
-   Browser test: each person's own memory, calendar and reminders, and how she talks to each person.
+   Browser test: each person's own memory, calendar and reminders, how she talks to each person, and forgetting a person completely.
 
    It opens the real page in a real Chrome (puppeteer-core with @sparticuz/chromium),
    against the test server in qa/test_server.py, and checks the Memory, Identity and
@@ -582,6 +582,154 @@ async function voiceTurn(page, kit, o = {}) {
     await ctx.close();
   });
 
+  /* ------------------------------------------------- Forget a person completely */
+  await section("Identity screen: forget a person completely", async () => {
+    const eve = await makePerson("QA Eve");       // knows a lot: memories, a fact, a style, a reminder, a calendar
+    const quiet = await makePerson("QA Quiet");   // knows nothing private
+    const stuck = await makePerson("QA Stuck");   // for the two failures, which are made by the test
+    const inTwoHours = new Date(Date.now() + 2 * 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, "+00:00");
+    await makeMemory("QA Eve secret memory one", "person:" + eve.person_id);
+    await makeMemory("QA Eve secret memory two", "person:" + eve.person_id);
+    await api("POST", "/qa/teach-fact", { person_id: eve.person_id, key: "pet", value: "QA Eve secret fact" });
+    await api("POST", "/qa/teach-fact", { person_id: alice.person_id, key: "colour", value: "QA Alice colour" });
+    await api("POST", "/qa/teach-style", { person_id: eve.person_id, text: "make it short and simple", times: 4 });
+    await api("POST", "/v1/v5/schedules", { name: "Reminder: QA Eve waiting", prompt: "[reminder:" + eve.person_id + "] QA Eve secret reminder", next_run: inTwoHours });
+    await api("POST", "/v1/calendar/feeds", { url: "https://example.com/qa-eve-secret-link.ics", name: "QA Eve calendar", owner: eve.person_id });
+
+    const mine = (id) => new RegExp(id);
+    const snapshot = async () => ({
+      alice: (await mems("person:" + alice.person_id)).length, bob: (await mems("person:" + bob.person_id)).length, shared: (await mems("default")).length + (await mems("shared")).length,
+      facts: (await api("GET", "/qa/fact-keys")).keys.filter((k) => !k.includes(eve.person_id)), styles: (await api("GET", "/qa/style-keys")).keys.filter((k) => !k.endsWith(eve.person_id)),
+      jobs: (await jobs()).filter((j) => !mine(eve.person_id).test(j.prompt)).map((j) => j.name).sort(),
+      feeds: (await feeds()).filter((f) => f.name !== "QA Eve calendar").map((f) => f.name).sort(),
+    });
+    const evesThings = async () => ({
+      memories: (await mems("person:" + eve.person_id)).length,
+      facts: (await api("GET", "/qa/fact-keys")).keys.filter((k) => k.startsWith("p:" + eve.person_id + ":")).length,
+      styles: (await api("GET", "/qa/style-keys")).keys.filter((k) => k.endsWith(eve.person_id)).length,
+      jobs: (await jobs()).filter((j) => mine(eve.person_id).test(j.prompt)).length,
+      feeds: (await feeds()).filter((f) => f.name === "QA Eve calendar").length,
+      person: (await api("GET", "/v1/identity/people")).people.some((x) => x.person_id === eve.person_id),
+    });
+    const before = await snapshot();
+    const had = await evesThings();
+    check("the test set-up gave Eve memories, a fact, a style, reminders (hers and her calendar's), a calendar, and a place on the list", had.memories === 2 && had.facts === 1 && had.styles === 1 && had.jobs >= 2 && had.feeds === 1 && had.person, JSON.stringify(had));
+
+    const { page, ctx } = await openPage(browser, DESKTOP);
+    await go(page, "identity");
+    await until(() => page.$$eval("#ownList .own-row", (e) => e.length >= 5));
+    const button = (p) => "[data-forget-all='" + p.person_id + "']";
+    const labels = await page.$$eval("#ownList .own-row", (e) => e.map((r) => { const b = r.querySelector("[data-forget-all]"); return b ? [b.textContent.trim(), b.getAttribute("aria-label")] : null; }));
+    check("every person has a Forget completely button", labels.length >= 5 && labels.every((l) => l && l[0] === "Forget completely"), JSON.stringify(labels[0]));
+    check("each one names the person for a screen reader, and starts with the words you see on it", await page.$eval(button(eve), (e) => e.getAttribute("aria-label")) === "Forget completely, for QA Eve");
+    check("the card says you can forget a person completely", /forget a person completely/i.test(await innerText(page, "#ownCard header")), await innerText(page, "#ownCard header"));
+    check("the button looks like the others on the card (no red: red is only for approvals)", await page.$eval(button(eve), (e) => e.classList.contains("btn") && e.classList.contains("sm") && !/crit|danger|red/.test(e.className)));
+
+    /* the question: says who, counts what goes, shows nothing she knows, and No deletes nothing */
+    await page.$eval("#ownCard", (e) => e.scrollIntoView({ block: "center" }));
+    let asked = nextDialog(page, false);
+    await page.click(button(eve));
+    let msg = await asked;
+    const flat = msg.replace(/\n/g, " / ");
+    check("the question names the person", /^Forget QA Eve completely\?/.test(msg), flat);
+    check("it counts their memories and facts, their calendar, their reminders and their style", /2 memories and 1 fact that only QA Eve can use/.test(msg) && /1 calendar \(its secret link goes too/.test(msg) && /1 reminder \(1 has not gone off yet\)/.test(msg) && /how she talks to QA Eve/.test(msg), flat);
+    check("it says what stays, and that it cannot be undone", /Shared memories, facts, calendars and reminders stay, and so does everyone else/.test(msg) && /Chats are not saved for one person/.test(msg) && /This cannot be undone\.$/.test(msg), flat);
+    check("it says how to keep their memories first", /press Cancel and use "Share all of their memories" first/.test(msg), flat);
+    check("it shows numbers only: not one memory, fact, reminder or calendar link", !/QA Eve secret|qa-eve-secret-link|example\.com/i.test(msg), flat);
+    await sleep(500);
+    const afterNo = await evesThings();
+    check("answering No deletes nothing at all", JSON.stringify(afterNo) === JSON.stringify(had), JSON.stringify(afterNo));
+    check("and the buttons work again", (await page.$$eval("#ownList button", (b) => b.every((x) => !x.disabled))) && (await innerText(page, "#ownHint")) === "", await innerText(page, "#ownHint"));
+
+    /* Yes: Eve and only Eve goes. Eve was the one who is here, so the pill stops showing her. */
+    await setWho(page, eve);
+    check("Eve is the one who is here", (await page.evaluate(() => IRAS.who.current() && IRAS.who.current().name)) === "QA Eve");
+    asked = nextDialog(page, true);
+    await page.click(button(eve));
+    await asked;
+    const gone = await until(async () => !(await page.$(button(eve))), 12000);
+    check("answering Yes takes her off the list", !!gone);
+    const after = await evesThings();
+    check("nothing of Eve is left: no memory, no fact, no style, no reminder, no calendar, no person", after.memories === 0 && after.facts === 0 && after.styles === 0 && after.jobs === 0 && after.feeds === 0 && !after.person, JSON.stringify(after));
+    const kept = await snapshot();
+    check("and nothing that is not Eve's changed: other people's memories, facts and styles, the shared memories, other reminders and calendars", JSON.stringify(kept) === JSON.stringify(before), JSON.stringify(kept).slice(0, 300) + " <> " + JSON.stringify(before).slice(0, 300));
+    check("Alice's own fact is still hers", kept.facts.some((k) => k.includes(alice.person_id)));
+    const told = await until(async () => /Forgot QA Eve completely\. Deleted 2 memories, 1 fact, 1 calendar and 1 reminder too\./.test(await innerText(page, "#ownHint")), 6000, 100);
+    check("the screen says what was deleted, in plain words", !!told, await innerText(page, "#ownHint"));
+    check("a message box says it too", (await toasts(page)).some((t) => /Forgot QA Eve completely/.test(t)), JSON.stringify(await toasts(page)));
+    check("the Who is here pill stops showing the person she forgot", (await page.evaluate(() => IRAS.who.current())) === null && /Who is here\?/.test(await innerText(page, "[data-who] .who-pill")), await innerText(page, "[data-who] .who-pill"));
+    check("the other people are still listed", !!(await page.$(button(alice))) && !!(await page.$(button(bob))) && !!(await page.$(button(quiet))));
+    check("the style card forgot her too", !(await page.$("[data-style-row='" + eve.person_id + "']")));
+
+    /* a person with nothing private: the question is short, and no memory hint */
+    asked = nextDialog(page, false);
+    await page.click(button(quiet));
+    msg = await asked;
+    check("for a person with nothing private the question lists only the name", /^Forget QA Quiet completely\?\n\nI will delete, for good:\n\u2022 their name\n\nShared memories/.test(msg) && !/Share all of their memories/.test(msg) && !/calendar|reminder|memory|memories/i.test(msg.split("Shared memories")[0]), msg.replace(/\n/g, " / "));
+    asked = nextDialog(page, true);
+    await page.click(button(quiet));
+    await asked;
+    check("it forgets them", !!(await until(async () => !(await page.$(button(quiet))), 12000)));
+    const quietTold = await until(async () => (await innerText(page, "#ownHint")) === "Forgot QA Quiet completely.", 6000, 100);
+    check("and says so without listing things that were not there", !!quietTold, await innerText(page, "#ownHint"));
+
+    /* one request handler for the rest of this section; "mode" says what it pretends */
+    await page.setRequestInterception(true);
+    let mode = "preview-fails";
+    const say = (status, body) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
+    page.on("request", (r) => {
+      const u = new URL(r.url()).pathname;
+      if (mode === "preview-fails" && r.method() === "GET" && /\/forget-preview$/.test(u)) r.respond(say(503, { detail: "This server cannot forget everything about a person." }));
+      else if (mode === "forget-fails" && r.method() === "POST" && /\/forget-everything$/.test(u)) r.respond(say(500, { detail: "I forgot most of it, but not calendars. They are still on her list. Press Forget completely again to finish." }));
+      else if (mode === "fake-people" && r.method() === "GET" && u === "/v1/identity/people") r.respond(say(200, { people: [
+        { person_id: "per_qa_last", name: "QA Last", faces: 0, voices: 1 },
+        { person_id: "per_qa_both", name: "QA Both", faces: 2, voices: 1 },
+      ] }));
+      else r.continue();
+    });
+
+    /* the server cannot check: no question, nothing deleted */
+    let dialogSeen = false;
+    const watch = (d) => { dialogSeen = true; d.dismiss(); };
+    page.on("dialog", watch);
+    await page.click(button(stuck));
+    const refused = await until(async () => /Could not check what she knows about QA Stuck\. Nothing was deleted\./.test(await innerText(page, "#ownHint")), 6000, 100);
+    check("when the server cannot say what it would delete, you are told, and no question is asked", !!refused && !dialogSeen, await innerText(page, "#ownHint"));
+    check("and the buttons work again", await page.$$eval("#ownList button", (b) => b.every((x) => !x.disabled)));
+    page.off("dialog", watch);
+
+    /* the server fails half way: you are told in plain words, and the person is still there to try again */
+    mode = "forget-fails";
+    asked = nextDialog(page, true);
+    await page.click(button(stuck));
+    await asked;
+    const failedText = await until(async () => /Could not forget QA Stuck completely\. I forgot most of it, but not calendars\./.test(await innerText(page, "#ownHint")), 6000, 100);
+    check("when forgetting fails half way you are told, in plain words", !!failedText, await innerText(page, "#ownHint"));
+    const again = await until(async () => !!(await page.$(button(stuck))) && (await page.$$eval("#ownList button", (b) => b.every((x) => !x.disabled))), 6000, 100);
+    check("the person is still on the list and the buttons work, so you can press it again", !!again);
+    check("a message box says it did not work", (await toasts(page)).some((t) => /Could not forget QA Stuck completely/.test(t)));
+
+    /* the old bin buttons: the last face or voice of a person makes them disappear, and the question says what would stay */
+    mode = "fake-people";
+    await go(page, "home"); await go(page, "identity");
+    await until(() => page.$("[data-forget-voice='per_qa_last']"));
+    asked = nextDialog(page, false);
+    await page.click("[data-forget-voice='per_qa_last']");
+    msg = await asked;
+    check("the old bin button warns when it is the last way she knows someone", /Forget this voice\?/.test(msg) && /last thing she knows to recognise QA Last by/.test(msg) && /would stay on your server/.test(msg) && /use "Forget completely"/.test(msg), msg.replace(/\n/g, " / "));
+    asked = nextDialog(page, false);
+    await page.click("[data-forget-voice='per_qa_both']");
+    msg = await asked;
+    check("and says nothing extra when they keep another way to be known", msg === "Forget this voice? Every voiceprint of them is deleted.", msg.replace(/\n/g, " / "));
+    mode = "off";   // from here every request simply goes on (interception stays on: turning it off while a request is in flight breaks that request)
+
+    await go(page, "home"); await go(page, "identity");
+    await shot(page, "identity-forget-desktop");
+    await axeRun(page, "Identity: forget completely (desktop)");
+    await ctx.close();
+    await api("DELETE", "/v1/identity/people/" + encodeURIComponent(stuck.person_id));   // the one the two failures were about: the next sections expect only Alice and Bob
+  });
+
   /* ------------------------------------------------------------------ Agents */
   await section("Agents screen: reminders and calendars", async () => {
     const { page, ctx } = await openPage(browser, DESKTOP);
@@ -1123,7 +1271,7 @@ async function voiceTurn(page, kit, o = {}) {
       await until(() => page.$$eval("#styleList .style-row", (e) => e.length >= 3));
       check(tag + " Identity: nothing sticks out sideways", await noSideways(page));
       check(tag + " Identity: every Start over button is inside the screen", await page.$$eval("#styleList button", (bs) => bs.length > 0 && bs.every((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth + 1; })));
-      check(tag + " Identity: both buttons of every person are inside the screen", await page.$$eval("#ownList button", (bs) => bs.every((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth + 1; })));
+      check(tag + " Identity: all the buttons of every person are inside the screen", await page.$$eval("#ownList button", (bs) => bs.every((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth + 1; })));
       await page.$eval("#ownCard", (e) => e.scrollIntoView({ block: "start" }));
       await shot(page, "identity-" + tag);
       await page.$eval("#styleCard", (e) => e.scrollIntoView({ block: "start" }));

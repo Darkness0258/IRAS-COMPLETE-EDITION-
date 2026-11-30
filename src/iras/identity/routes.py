@@ -12,6 +12,8 @@
   POST   /v1/identity/voice/verify           { audio }
   POST   /v1/identity/people/{person_id}/claim-memory   old shared memories become this person's
   POST   /v1/identity/people/{person_id}/share-memory   this person's memories become shared again
+  GET    /v1/identity/people/{person_id}/forget-preview     what "forget completely" would delete (counts only, changes nothing)
+  POST   /v1/identity/people/{person_id}/forget-everything  { confirm: true } forget a person completely (see identity/forget.py)
 
 `/v1/identity/voice/verify` also answers `verdict`: match, other, unsure, nobody or unheard (see
 store.classify_voice). The screen reads it while you talk to her; nothing else about the answer changed.
@@ -30,6 +32,7 @@ from fastapi import Header, HTTPException
 
 from . import store as ids
 from .face import FaceError, FaceUnavailable, engine
+from .forget import ForgetFailed
 from .voice import VERIFY_SPEECH, VoiceError, VoiceUnavailable
 from .voice import engine as voice_engine
 
@@ -216,6 +219,30 @@ def register_identity_routes(app, authorize: Callable[[str | None], Any], get_db
         if store().person(person_id) is None:
             raise HTTPException(status_code=404, detail="I do not know that person.")
         return getattr(memory_ops, action)(person_id)
+
+    def forget_part(person_id: str, action: str):
+        """Both forget routes: this server must be able to, and the person must be known."""
+        do = getattr(memory_ops, action, None)
+        if do is None:
+            raise HTTPException(status_code=503, detail="This server cannot forget everything about a person.")
+        if store().person(person_id) is None:
+            raise HTTPException(status_code=404, detail="I do not know that person.")
+        try:
+            return do(person_id)
+        except ForgetFailed as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+
+    @app.get("/v1/identity/people/{person_id}/forget-preview")
+    def identity_forget_preview(person_id: str, authorization: str | None = Header(default=None)):
+        authorize(authorization)
+        return forget_part(person_id, "forget_preview")
+
+    @app.post("/v1/identity/people/{person_id}/forget-everything")
+    def identity_forget_everything(person_id: str, body: dict, authorization: str | None = Header(default=None)):
+        authorize(authorization)
+        if body.get("confirm") is not True:  # it cannot be undone, so a call that does not say so plainly does nothing
+            raise HTTPException(status_code=400, detail="This cannot be undone. Send confirm: true to go ahead.")
+        return forget_part(person_id, "forget_everything")
 
     @app.post("/v1/identity/people/{person_id}/claim-memory")
     def identity_claim_memory(person_id: str, authorization: str | None = Header(default=None)):

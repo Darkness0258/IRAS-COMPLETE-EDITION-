@@ -24,6 +24,17 @@ class MemoryStore:
             c.execute('INSERT INTO facts(ts,key,value) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET ts=excluded.ts,value=excluded.value',(self._now(),key,value))
     def forget_fact(self,key):
         with self._lock,self._conn() as c: c.execute('DELETE FROM facts WHERE key=?',(key,))
+    def count_facts_with_prefix(self,prefix):
+        """How many facts have a key that starts with `prefix`. (Not LIKE: an underscore in a person id is not a wildcard.)"""
+        if not prefix: raise ValueError('A prefix is needed.')
+        with self._lock,self._conn() as c:
+            row=c.execute('SELECT COUNT(*) AS n FROM facts WHERE substr(key,1,?)=?',(len(prefix),prefix)).fetchone()
+        return int(row['n'])
+    def forget_facts_with_prefix(self,prefix):
+        """Delete every fact whose key starts with `prefix`, however many there are. Returns how many went."""
+        if not prefix: raise ValueError('A prefix is needed.')
+        with self._lock,self._conn() as c:
+            return c.execute('DELETE FROM facts WHERE substr(key,1,?)=?',(len(prefix),prefix)).rowcount
     def get_fact(self,key,default=None):
         with self._lock,self._conn() as c:
             row=c.execute('SELECT value FROM facts WHERE key=?',(key,)).fetchone()

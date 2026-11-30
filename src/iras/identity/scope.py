@@ -218,6 +218,40 @@ def share_memories(memory, person_id: str) -> int:
     return int(dict(n).get("n", 0)) if n else 0
 
 
+# ---------- forgetting a person: their own facts and memories ----------
+def own_fact_prefix(person_id: str) -> str:
+    """The start of every key that holds one person's own facts. The colon at the end keeps per_a apart from per_ab."""
+    return own_key(person_id, "")
+
+
+def count_own_facts(store, person_id: str) -> int:
+    """How many facts belong to one person only. Shared facts and her own settings are not counted."""
+    return int(store.count_facts_with_prefix(own_fact_prefix(person_id))) if person_id else 0
+
+
+def forget_own_facts(store, person_id: str) -> int:
+    """Delete every fact that belongs to one person only, however many there are. Returns how many went.
+    Shared facts and her own settings (iras.*) stay."""
+    return int(store.forget_facts_with_prefix(own_fact_prefix(person_id))) if person_id else 0
+
+
+def count_own_memories(memory, person_id: str) -> int:
+    """How many memories (the Memory screen) belong to one person only."""
+    if not person_id:
+        return 0
+    row = memory.db.execute("SELECT COUNT(*) AS n FROM v5_semantic_memory WHERE namespace=?", (own_namespace(person_id),), fetch="one")
+    return int(dict(row).get("n", 0)) if row else 0
+
+
+def forget_own_memories(memory, person_id: str) -> int:
+    """Delete every memory that belongs to one person only. Returns how many went. Shared memories stay."""
+    if not person_id:
+        return 0
+    n = count_own_memories(memory, person_id)
+    memory.db.execute("DELETE FROM v5_semantic_memory WHERE namespace=?", (own_namespace(person_id),))
+    return n
+
+
 def claim(store, memory, person_id: str) -> dict[str, Any]:
     return {"person_id": person_id, "facts": claim_facts(store, person_id), "memories": claim_memories(memory, person_id)}
 
