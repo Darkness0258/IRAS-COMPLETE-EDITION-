@@ -11,6 +11,8 @@
      DELETE /v1/identity/people/{id}/voice              forget a voice
      POST   /v1/identity/people/{id}/claim-memory       the old shared memories and facts become this person's
      POST   /v1/identity/people/{id}/share-memory       ALL of this person's memories and facts become shared
+     GET    /v1/identity/leftovers                  what people she forgot before left behind (numbers only)
+     POST   /v1/identity/leftovers/clean { confirm, check }   delete it (only with the check of the numbers on screen)
 
    The camera and the microphone are only on while you teach or check, and only
    while you are on this screen. Pictures and recordings go to your server for one
@@ -502,6 +504,7 @@
   }
 
   async function refresh() {
+    if (!leftBusy) loadLeft();   // it needs neither the faces nor the voice, so it does not wait for them
     try {
       const [s, p] = await Promise.all([IRAS.api("/v1/identity/status"), IRAS.api("/v1/identity/people")]);
       const people = p.people || [], v = s.voice || {};
@@ -527,6 +530,8 @@
       $("#ownHint").textContent = m;
       styles = null; drawStyle();
       $("#styleHint").textContent = m;
+      left = null; drawLeft();
+      $("#leftHint").textContent = m;
     }
   }
 
@@ -549,6 +554,84 @@
     if (ok && !known.some((p) => p.person_id === id)) dropWho(id);   // the last face or voice went, so they are gone
   }
 
+  /* ---------- what people she forgot before left behind ---------- */
+  /* Before update 10 the bin buttons forgot only a face or a voice, and the rest of what she kept about that person
+     stayed on the server. First the server counts it (that changes nothing) and the card shows the numbers. Only
+     "Clean up" asks, with the same numbers, and only a Yes sends the one call that deletes. That call carries the
+     check of the numbers on screen, so what is deleted is what was shown: if somebody else was forgotten meanwhile,
+     the server deletes nothing and says so. The numbers are the only thing shown: never a memory, a fact or a reminder text. */
+  let left = null, leftMsg = "", leftBusy = false;   // left: the last answer of GET /v1/identity/leftovers, or null
+
+  function leftLines(p) {
+    const n = (k) => Number(p && p[k]) || 0, lines = [];
+    if (n("memories")) lines.push(count(n("memories"), "memory", "memories"));
+    if (n("facts")) lines.push(count(n("facts"), "fact", "facts"));
+    if (n("calendars")) lines.push(count(n("calendars"), "calendar", "calendars") + (n("calendars") === 1 ? " (its secret link goes too)" : " (their secret links go too)"));
+    if (n("reminders")) {
+      const w = n("reminders_waiting");
+      lines.push(count(n("reminders"), "reminder", "reminders") + (w ? " (" + w + (w === 1 ? " has" : " have") + " not gone off yet)" : ""));
+    }
+    if (n("calendar_reminders")) lines.push(count(n("calendar_reminders"), "old reminder", "old reminders") + " that a calendar made");
+    if (n("phone_messages")) lines.push(count(n("phone_messages"), "phone message", "phone messages") + " that their reminders sent");
+    if (n("notices")) lines.push(count(n("notices"), "old reminder notice", "old reminder notices") + " for names that are not on her list");
+    if (n("styles")) lines.push("how she talked to " + count(n("styles"), "person", "people"));
+    return lines;
+  }
+
+  const leftWho = (p) => { const w = Number(p && p.people) || 0; return count(w, "person", "people") + " who " + (w === 1 ? "is" : "are") + " not on her list any more"; };
+
+  function leftQuestion(p) {
+    return "Clean up what people she forgot before left behind?\n\nI will delete, for good:\n" + leftLines(p).map((l) => "\u2022 " + l).join("\n") +
+      (Number(p && p.people) ? "\n\nThey belong to " + leftWho(p) + ", so nobody can use them." : "") +
+      "\n\nEverything of the people on her list stays, and so do shared memories, facts, calendars and reminders. Chats are not saved for one person, so they stay too." +
+      "\n\nThis cannot be undone.";
+  }
+
+  function drawLeft() {
+    const list = $("#leftList");
+    $("#leftLook").disabled = leftBusy;
+    $("#leftClean").disabled = leftBusy || !left || !!left.nothing;
+    if (!left) { list.innerHTML = ""; return; }
+    list.innerHTML = left.nothing
+      ? `<li class="left-row muted">Nothing is left behind. Everything private she keeps belongs to someone on her list.</li>`
+      : `<li class="left-row left-head">${esc(Number(left.people) ? "She still keeps things for " + leftWho(left) + ":" : "Only old reminder notices are left:")}</li>` +
+        leftLines(left).map((l) => `<li class="left-row">${esc(l)}</li>`).join("");
+  }
+
+  async function loadLeft() {
+    if (!left && !leftMsg) $("#leftHint").textContent = "Looking…";
+    try {
+      left = await IRAS.api("/v1/identity/leftovers");
+      $("#leftHint").textContent = leftMsg;
+    } catch (e) {
+      left = null;
+      $("#leftHint").textContent = "Could not look for what people she forgot before left behind. " + (e.message || "");
+    }
+    drawLeft();
+  }
+
+  async function cleanUp() {
+    if (!left || left.nothing || leftBusy) return;
+    const shown = left;   // the numbers the question is about, and the check that goes with them
+    if (!window.confirm(leftQuestion(shown))) return;
+    leftBusy = true; leftMsg = ""; drawLeft();
+    $("#leftHint").textContent = "Cleaning up…";
+    try {
+      const r = await IRAS.api("/v1/identity/leftovers/clean", json({ confirm: true, check: shown.check }));
+      const d = (r && r.deleted) || {}, parts = [];
+      if (d.memories) parts.push(count(d.memories, "memory", "memories"));
+      if (d.facts) parts.push(count(d.facts, "fact", "facts"));
+      if (d.calendars) parts.push(count(d.calendars, "calendar", "calendars"));
+      if (d.reminders) parts.push(count(d.reminders, "reminder", "reminders"));
+      leftMsg = "Cleaned up." + (parts.length ? " Deleted " + joined(parts) + ", and the rest that was left." : "");
+      toast(leftMsg, { icon: "check", timeout: 7000 });
+    } catch (e) {
+      leftMsg = e.message || "Could not clean up.";   // the server's own sentence: what is still there, or that nothing was deleted
+      toast(leftMsg, { icon: "cloud-off", timeout: 9000 });
+    } finally { leftBusy = false; }
+    await loadLeft();   // the numbers as they are now: what is left to press again for, or nothing
+  }
+
   IRAS.initIdentity = function () {
     drawLines(LINES.map(() => ""));
     $("#faceCam").addEventListener("click", () => { if (stream) stopCam(); else startCam(); });
@@ -566,6 +649,8 @@
       const b = e.target.closest("[data-style-reset]");
       if (b) startOver(b.dataset.styleReset);
     });
+    $("#leftLook").addEventListener("click", () => { if (leftBusy) return; leftMsg = ""; $("#leftHint").textContent = "Looking…"; loadLeft(); });
+    $("#leftClean").addEventListener("click", cleanUp);
     $("#faceList").addEventListener("click", (e) => {
       const b = e.target.closest("[data-forget]");
       if (b) forget(b.dataset.forget, "face", "Forget this face? Every faceprint of them is deleted.");
@@ -575,7 +660,7 @@
       if (b) forget(b.dataset.forgetVoice, "voice", "Forget this voice? Every voiceprint of them is deleted.");
     });
     bus.on("view", (e) => {
-      if (e.view === "identity") { ownMsg = ""; styleMsg = ""; refresh(); return; }
+      if (e.view === "identity") { ownMsg = ""; styleMsg = ""; leftMsg = ""; refresh(); return; }
       if (stream) stopCam();
       if (stopRecording) stopRecording();
     });

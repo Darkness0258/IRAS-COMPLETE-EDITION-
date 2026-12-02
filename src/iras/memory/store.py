@@ -30,6 +30,12 @@ class MemoryStore:
         with self._lock,self._conn() as c:
             row=c.execute('SELECT COUNT(*) AS n FROM facts WHERE substr(key,1,?)=?',(len(prefix),prefix)).fetchone()
         return int(row['n'])
+    def keys_with_prefix(self,prefix):
+        """Every key that starts with `prefix`: the keys only, never a value. (Not LIKE: an underscore in a person id is not a wildcard.)"""
+        if not prefix: raise ValueError('A prefix is needed.')
+        with self._lock,self._conn() as c:
+            rows=c.execute('SELECT key FROM facts WHERE substr(key,1,?)=?',(len(prefix),prefix)).fetchall()
+        return [str(r['key']) for r in rows]
     def forget_facts_with_prefix(self,prefix):
         """Delete every fact whose key starts with `prefix`, however many there are. Returns how many went."""
         if not prefix: raise ValueError('A prefix is needed.')

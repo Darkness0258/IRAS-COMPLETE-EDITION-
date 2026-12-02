@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 /* ==========================================================================
-   Browser test: each person's own memory, calendar and reminders, how she talks to each person, and forgetting a person completely.
+   Browser test: each person's own memory, calendar and reminders, how she talks to each person, forgetting a person completely, and cleaning up what people forgotten before left behind.
 
    It opens the real page in a real Chrome (puppeteer-core with @sparticuz/chromium),
    against the test server in qa/test_server.py, and checks the Memory, Identity and
@@ -728,6 +728,174 @@ async function voiceTurn(page, kit, o = {}) {
     await axeRun(page, "Identity: forget completely (desktop)");
     await ctx.close();
     await api("DELETE", "/v1/identity/people/" + encodeURIComponent(stuck.person_id));   // the one the two failures were about: the next sections expect only Alice and Bob
+  });
+
+  /* ------------------------------------------------------------------ what people she forgot before left behind */
+  await section("Identity screen: what people she forgot before left behind", async () => {
+    /* Before update 10 the bin buttons forgot only a face or a voice. DELETE /v1/identity/people/{id} is that old way: the person goes
+       from the list and everything else of theirs stays. So the people made here are forgotten that way, and the card must find what they left. */
+    const leftNow = () => api("GET", "/v1/identity/leftovers");
+    const start = await leftNow();
+    if (!start.nothing) await api("POST", "/v1/identity/leftovers/clean", { confirm: true, check: start.check });   // a clean start, whatever the sections before left
+    check("at the start nothing is left behind (and people who are on the list are not counted)", (await leftNow()).nothing === true, JSON.stringify(await leftNow()));
+
+    const rita = await makePerson("QA Rita");   // forgotten the old way: leaves memories, a fact, a reminder and a calendar
+    const tom = await makePerson("QA Tom");     // forgotten the old way while the question is open
+    const sam = await makePerson("QA Sam");     // stays on the list, with the same kinds of things
+    const inTwoHours = new Date(Date.now() + 2 * 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, "+00:00");
+    for (const [who, tag] of [[rita, "Rita"], [sam, "Sam"]]) {
+      await makeMemory("QA " + tag + " secret memory one", "person:" + who.person_id);
+      await makeMemory("QA " + tag + " secret memory two", "person:" + who.person_id);
+      await api("POST", "/qa/teach-fact", { person_id: who.person_id, key: "pet", value: "QA " + tag + " secret fact" });
+      await api("POST", "/v1/v5/schedules", { name: "Reminder: QA " + tag + " waiting", prompt: "[reminder:" + who.person_id + "] QA " + tag + " secret reminder", next_run: inTwoHours });
+      await api("POST", "/v1/calendar/feeds", { url: "https://example.com/qa-" + tag.toLowerCase() + "-secret-link.ics", name: "QA " + tag + " calendar", owner: who.person_id });
+    }
+    await makeMemory("QA Tom secret memory", "person:" + tom.person_id);
+    await api("POST", "/qa/teach-fact", { person_id: tom.person_id, key: "pet", value: "QA Tom secret fact" });
+
+    const notTheirs = (text) => !text.includes(rita.person_id) && !text.includes(tom.person_id);
+    const snapshot = async () => ({
+      alice: (await mems("person:" + alice.person_id)).length, bob: (await mems("person:" + bob.person_id)).length, sam: (await mems("person:" + sam.person_id)).length,
+      shared: (await mems("default")).length + (await mems("shared")).length,
+      facts: (await api("GET", "/qa/fact-keys")).keys.filter(notTheirs),
+      jobs: (await jobs()).filter((j) => notTheirs(j.prompt)).map((j) => j.name).sort(),
+      feeds: (await feeds()).filter((f) => !/^QA (Rita|Tom) /.test(f.name)).map((f) => f.name).sort(),
+      people: (await api("GET", "/v1/identity/people")).people.map((x) => x.person_id).filter(notTheirs).sort(),
+    });
+    const theirThings = async () => ({
+      memories: (await mems("person:" + rita.person_id)).length + (await mems("person:" + tom.person_id)).length,
+      facts: (await api("GET", "/qa/fact-keys")).keys.filter((k) => !notTheirs(k)).length,
+      jobs: (await jobs()).filter((j) => !notTheirs(j.prompt)).length,
+      feeds: (await feeds()).filter((f) => /^QA (Rita|Tom) /.test(f.name)).length,
+    });
+    const before = await snapshot();   // everything that is not Rita's or Tom's, now
+
+    const { page, ctx } = await openPage(browser, DESKTOP);
+    await go(page, "identity");
+    const rowsOf = () => page.$$eval("#leftList .left-row", (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()));
+    await until(async () => (await rowsOf()).length >= 1);
+    const order = await page.evaluate(() => { const at = (id) => document.getElementById(id).getBoundingClientRect().top; return at("ownCard") < at("styleCard") && at("styleCard") < at("leftCard"); });
+    check("the card is there, under how she talks to each person", order);
+    check("it says Nothing is left behind while nobody was forgotten, and Clean up is off", /^Nothing is left behind\./.test((await rowsOf())[0] || "") && (await page.$eval("#leftClean", (b) => b.disabled)), JSON.stringify(await rowsOf()));
+    check("the card has a heading and two buttons with words on them", (await innerText(page, "#leftTitle")) === "Left behind by people she forgot before" && (await innerText(page, "#leftLook")) === "Look again" && (await innerText(page, "#leftClean")) === "Clean up");
+
+    /* Rita is forgotten the old way: only after that does the card have something to show */
+    await api("DELETE", "/v1/identity/people/" + encodeURIComponent(rita.person_id));
+    await tap(page, "#leftLook");
+    const found = await until(async () => /^She still keeps things for 1 person who is not on her list any more:/.test((await rowsOf())[0] || ""), 8000, 100);
+    const lines = await rowsOf();
+    check("Look again finds what she left, and says how many people it is about", !!found, JSON.stringify(lines));
+    const one = await leftNow();
+    check("the server counts her things as the test made them: 2 memories, 1 fact, 1 calendar, 1 reminder waiting, nothing else of her own", one.people === 1 && one.memories === 2 && one.facts === 1 && one.calendars === 1 && one.reminders === 1 && one.reminders_waiting === 1 && one.styles === 0 && one.notices === 0 && one.phone_messages === 0, JSON.stringify(one));
+    const cal = one.calendar_reminders;
+    check("every line on the card is a number the server gave", lines.includes("2 memories") && lines.includes("1 fact") && lines.includes("1 calendar (its secret link goes too)") && lines.includes("1 reminder (1 has not gone off yet)") && cal >= 1 && lines.includes(cal + (cal === 1 ? " old reminder" : " old reminders") + " that a calendar made") && lines.length === 6, JSON.stringify(lines));
+    check("Sam is on the list, so his things are not counted", !lines.some((l) => /3 memories|2 facts|2 calendars|2 reminders/.test(l)), JSON.stringify(lines));
+    const shown = await innerText(page, "#leftCard");
+    const LEAK = /QA Rita|QA Tom|QA Sam|qa-rita-secret-link|example\.com|secret (memory|fact|reminder)|per_/i;   // what the test saved: never what the card says itself ("its secret link goes too")
+    check("the card shows numbers only: not one memory, fact, reminder or calendar link, not a name and not an id", !LEAK.test(shown), shown.slice(0, 300));
+    check("Clean up is on now", await page.$eval("#leftClean", (b) => !b.disabled));
+    await shot(page, "identity-leftovers-desktop");
+    await axeRun(page, "Identity: what people she forgot before left behind (desktop)");
+
+    /* the question: the same numbers, what stays, and No deletes nothing */
+    await page.$eval("#leftCard", (e) => e.scrollIntoView({ block: "center" }));
+    let asked = nextDialog(page, false);
+    await page.click("#leftClean");
+    let msg = await Promise.race([asked, sleep(8000).then(() => "NO QUESTION WAS ASKED")]);
+    const flat = msg.replace(/\n/g, " / ");
+    check("the question comes first and counts what will be deleted", /^Clean up what people she forgot before left behind\?\n\nI will delete, for good:\n/.test(msg) && /\u2022 2 memories\n/.test(msg) && /\u2022 1 fact\n/.test(msg) && /\u2022 1 calendar \(its secret link goes too\)\n/.test(msg) && /\u2022 1 reminder \(1 has not gone off yet\)\n/.test(msg), flat);
+    check("it says whose they are, what stays and that it cannot be undone", /They belong to 1 person who is not on her list any more, so nobody can use them\./.test(msg) && /Everything of the people on her list stays, and so do shared memories, facts, calendars and reminders\./.test(msg) && /Chats are not saved for one person, so they stay too\./.test(msg) && /This cannot be undone\.$/.test(msg), flat);
+    check("it shows numbers only: not one memory, fact, reminder or calendar link, and not a name", !LEAK.test(msg), flat);
+    await sleep(600);
+    const afterNo = await leftNow();
+    check("answering No deletes nothing: the same numbers, the same check, her memories are still there", afterNo.check === one.check && afterNo.memories === 2 && (await mems("person:" + rita.person_id)).length === 2, JSON.stringify(afterNo));
+    check("and both buttons work again", await page.$$eval(".left-actions button", (b) => b.every((x) => !x.disabled)));
+
+    /* while the question is open somebody else is forgotten: the server deletes nothing and says so, and the card shows both people */
+    page.once("dialog", async (d) => { await api("DELETE", "/v1/identity/people/" + encodeURIComponent(tom.person_id)); await d.accept(); });
+    await page.click("#leftClean");
+    const changed = await until(async () => /Something changed while you were deciding, so I deleted nothing\. Look at the list again\./.test(await innerText(page, "#leftHint")), 8000, 100);
+    check("when somebody else was forgotten meanwhile you are told, and nothing is deleted", !!changed && (await mems("person:" + rita.person_id)).length === 2, await innerText(page, "#leftHint"));
+    const both = await until(async () => /^She still keeps things for 2 people who are not on her list any more:/.test((await rowsOf())[0] || ""), 8000, 100);
+    const twoLines = await rowsOf();
+    check("the card then shows both people, with the new numbers", !!both && twoLines.includes("3 memories") && twoLines.includes("2 facts"), JSON.stringify(twoLines));
+    check("a message box says it too, and Clean up is on again", (await toasts(page)).some((t) => /Something changed while you were deciding/.test(t)) && (await page.$eval("#leftClean", (b) => !b.disabled)), JSON.stringify(await toasts(page)));
+
+    /* one request handler for the rest of this section; "mode" says what it pretends */
+    await page.setRequestInterception(true);
+    let mode = "clean-fails";
+    const say = (status, body) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
+    page.on("request", (r) => {
+      const u = new URL(r.url()).pathname;
+      if (mode === "clean-fails" && r.method() === "POST" && u === "/v1/identity/leftovers/clean") r.respond(say(500, { detail: "I cleaned most of it, but not calendars and reminders. It is still there. Press Clean up again to finish." }));
+      else if (mode === "cannot" && r.method() === "GET" && u === "/v1/identity/leftovers") r.respond(say(503, { detail: "This server cannot clean up what forgotten people left behind." }));
+      else r.continue();
+    });
+
+    /* the server fails half way: you are told in plain words what is still there, and you can press it again */
+    asked = nextDialog(page, true);
+    await page.click("#leftClean");
+    await Promise.race([asked, sleep(8000)]);
+    const failedText = await until(async () => /I cleaned most of it, but not calendars and reminders\. It is still there\. Press Clean up again to finish\./.test(await innerText(page, "#leftHint")), 6000, 100);
+    check("when cleaning up fails half way you are told what is still there, in plain words", !!failedText, await innerText(page, "#leftHint"));
+    check("and the buttons work again, so you can press it again", !!(await until(async () => page.$$eval(".left-actions button", (b) => b.every((x) => !x.disabled)), 6000, 100)));
+    check("a message box says it did not finish", (await toasts(page)).some((t) => /I cleaned most of it, but not calendars and reminders/.test(t)));
+
+    /* an older server cannot look: you are told, nothing is listed, and Clean up stays off */
+    mode = "cannot";
+    await tap(page, "#leftLook");
+    const cannot = await until(async () => /Could not look for what people she forgot before left behind\. This server cannot clean up what forgotten people left behind\./.test(await innerText(page, "#leftHint")), 6000, 100);
+    check("when the server cannot look you are told, and nothing is listed", !!cannot && (await rowsOf()).length === 0, await innerText(page, "#leftHint"));
+    check("Clean up stays off, so nothing can be sent without numbers on the screen", await page.$eval("#leftClean", (b) => b.disabled));
+    mode = "off";   // from here every request simply goes on (interception stays on: turning it off while a request is in flight breaks that request)
+
+    /* the Yes: both people go, with everything of theirs, and only theirs */
+    await tap(page, "#leftLook");
+    await until(async () => /^She still keeps things for 2 people/.test((await rowsOf())[0] || ""), 8000, 100);
+    asked = nextDialog(page, true);
+    await page.click("#leftClean");
+    msg = await Promise.race([asked, sleep(8000).then(() => "NO QUESTION WAS ASKED")]);
+    check("the second question has the new numbers", /They belong to 2 people who are not on her list any more/.test(msg) && /\u2022 3 memories\n/.test(msg) && /\u2022 2 facts\n/.test(msg), msg.replace(/\n/g, " / "));
+    const cleaned = await until(async () => /^Nothing is left behind\./.test((await rowsOf())[0] || ""), 12000, 100);
+    check("answering Yes: the card says Nothing is left behind", !!cleaned, JSON.stringify(await rowsOf()));
+    const left = await theirThings();
+    check("nothing of Rita or Tom is left: no memory, no fact, no reminder, no calendar", left.memories === 0 && left.facts === 0 && left.jobs === 0 && left.feeds === 0, JSON.stringify(left));
+    const kept = await snapshot();
+    check("and nothing that is not theirs changed: people on the list and their memories, facts, reminders and calendars, and the shared memories", JSON.stringify(kept) === JSON.stringify(before), Object.keys(kept).filter((k) => JSON.stringify(kept[k]) !== JSON.stringify(before[k])).map((k) => k + ": " + JSON.stringify(before[k]) + " -> " + JSON.stringify(kept[k])).join("; "));
+    check("Sam's own fact and memories are still his", kept.facts.some((k) => k.includes(sam.person_id)) && kept.sam === 2);
+    check("the server agrees that nothing is left behind", (await leftNow()).nothing === true);
+    const told = await until(async () => /^Cleaned up\. Deleted 3 memories, 2 facts, 1 calendar and 1 reminder, and the rest that was left\.$/.test(await innerText(page, "#leftHint")), 6000, 100);
+    check("the screen says what was deleted, in plain words", !!told, await innerText(page, "#leftHint"));
+    check("a message box says it too", (await toasts(page)).some((t) => /^Cleaned up\./.test(t)), JSON.stringify(await toasts(page)));
+    check("Clean up is off again, because there is nothing to clean", await page.$eval("#leftClean", (b) => b.disabled));
+    await go(page, "home"); await go(page, "identity");
+    check("opening the screen again looks again by itself", !!(await until(async () => /^Nothing is left behind\./.test((await rowsOf())[0] || ""), 8000, 100)));
+    await axeRun(page, "Identity: nothing left behind (desktop)");
+    await ctx.close();
+
+    /* the same card, with numbers, on the narrowest phone: nothing sticks out, and the buttons are big enough to press */
+    const uma = await makePerson("QA Uma");
+    await makeMemory("QA Uma secret memory", "person:" + uma.person_id);
+    await api("POST", "/qa/teach-fact", { person_id: uma.person_id, key: "pet", value: "QA Uma secret fact" });
+    await api("POST", "/v1/v5/schedules", { name: "Reminder: QA Uma waiting", prompt: "[reminder:" + uma.person_id + "] QA Uma secret reminder", next_run: inTwoHours });
+    await api("POST", "/v1/calendar/feeds", { url: "https://example.com/qa-uma-secret-link.ics", name: "QA Uma calendar", owner: uma.person_id });
+    await api("DELETE", "/v1/identity/people/" + encodeURIComponent(uma.person_id));   // forgotten the old way
+    made.people = made.people.filter((id) => id !== uma.person_id);
+    const phone = await openPage(browser, PHONES[0]);
+    await go(phone.page, "identity");
+    await until(async () => /^She still keeps things for 1 person/.test((await phone.page.$$eval("#leftList .left-row", (e) => e.map((r) => r.textContent.trim())))[0] || ""), 8000, 100);
+    await phone.page.$eval("#leftCard", (e) => e.scrollIntoView({ block: "center" }));
+    await sleep(400);
+    const fit = await phone.page.evaluate(() => { const c = document.getElementById("leftCard").getBoundingClientRect(); const bs = Array.from(document.querySelectorAll(".left-actions button")).map((b) => b.getBoundingClientRect()); return { inside: c.left >= 0 && c.right <= innerWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1, tall: bs.every((b) => b.height >= 24 && b.width >= 24), rows: document.querySelectorAll("#leftList .left-row").length }; });
+    check("on a 360 px phone the card, with numbers on it, fits the screen and its buttons are big enough to press", fit.inside && fit.tall && fit.rows >= 5, JSON.stringify(fit));
+    await shot(phone.page, "identity-leftovers-phone");
+    await phone.ctx.close();
+    const lastOne = await leftNow();
+    await api("POST", "/v1/identity/leftovers/clean", { confirm: true, check: lastOne.check });
+
+    /* tidy up: Sam goes completely (update 10's own way), so the next sections see only Alice and Bob */
+    await api("POST", "/v1/identity/people/" + encodeURIComponent(sam.person_id) + "/forget-everything", { confirm: true });
+    made.people = made.people.filter((id) => ![rita, tom, sam].some((x) => x.person_id === id));
   });
 
   /* ------------------------------------------------------------------ Agents */

@@ -194,6 +194,20 @@ class PostgresMemoryStore:
             (key,),
         )
 
+    def keys_with_prefix(self, prefix):
+        """Every key that starts with `prefix`: the keys only, never a value.
+        substr() and not LIKE: an underscore in a person id is not a wildcard."""
+        if not prefix:
+            raise ValueError("A prefix is needed.")
+
+        rows = self._run(
+            "SELECT key FROM facts WHERE substr(key, 1, %s::integer) = %s",
+            (len(prefix), prefix),
+            fetch="all",
+        )
+
+        return [str(dict(row)["key"]) for row in (rows or [])]
+
     def count_facts_with_prefix(self, prefix):
         """How many facts have a key that starts with `prefix`.
         substr() and not LIKE: an underscore in a person id is not a wildcard."""

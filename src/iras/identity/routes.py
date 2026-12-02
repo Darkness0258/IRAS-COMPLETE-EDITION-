@@ -14,6 +14,8 @@
   POST   /v1/identity/people/{person_id}/share-memory   this person's memories become shared again
   GET    /v1/identity/people/{person_id}/forget-preview     what "forget completely" would delete (counts only, changes nothing)
   POST   /v1/identity/people/{person_id}/forget-everything  { confirm: true } forget a person completely (see identity/forget.py)
+  GET    /v1/identity/leftovers                              what people she forgot before left behind (counts only, changes nothing)
+  POST   /v1/identity/leftovers/clean                        { confirm: true, check } delete it (see identity/leftovers.py)
 
 `/v1/identity/voice/verify` also answers `verdict`: match, other, unsure, nobody or unheard (see
 store.classify_voice). The screen reads it while you talk to her; nothing else about the answer changed.
@@ -33,6 +35,7 @@ from fastapi import Header, HTTPException
 from . import store as ids
 from .face import FaceError, FaceUnavailable, engine
 from .forget import ForgetFailed
+from .leftovers import Changed as LeftoversChanged, CleanupFailed
 from .voice import VERIFY_SPEECH, VoiceError, VoiceUnavailable
 from .voice import engine as voice_engine
 
@@ -243,6 +246,33 @@ def register_identity_routes(app, authorize: Callable[[str | None], Any], get_db
         if body.get("confirm") is not True:  # it cannot be undone, so a call that does not say so plainly does nothing
             raise HTTPException(status_code=400, detail="This cannot be undone. Send confirm: true to go ahead.")
         return forget_part(person_id, "forget_everything")
+
+    def leftovers_part(action: str, *args):
+        """Both leftovers routes: this server must be able to. It is about nobody in particular, so there is no person to look up."""
+        do = getattr(memory_ops, action, None)
+        if do is None:
+            raise HTTPException(status_code=503, detail="This server cannot clean up what forgotten people left behind.")
+        try:
+            return do(*args)
+        except LeftoversChanged as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+        except CleanupFailed as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+
+    @app.get("/v1/identity/leftovers")
+    def identity_leftovers(authorization: str | None = Header(default=None)):
+        authorize(authorization)
+        return leftovers_part("leftovers_preview")
+
+    @app.post("/v1/identity/leftovers/clean")
+    def identity_leftovers_clean(body: dict, authorization: str | None = Header(default=None)):
+        authorize(authorization)
+        if body.get("confirm") is not True:  # it cannot be undone, so a call that does not say so plainly does nothing
+            raise HTTPException(status_code=400, detail="This cannot be undone. Send confirm: true to go ahead.")
+        check = body.get("check")
+        if not isinstance(check, str) or not check:
+            raise HTTPException(status_code=400, detail="Look at the list first, then send back its check.")
+        return leftovers_part("leftovers_clean", check)
 
     @app.post("/v1/identity/people/{person_id}/claim-memory")
     def identity_claim_memory(person_id: str, authorization: str | None = Header(default=None)):

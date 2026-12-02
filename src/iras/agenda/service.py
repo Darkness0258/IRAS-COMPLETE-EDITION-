@@ -122,6 +122,14 @@ class AgendaService:
         """How many calendars belong to these owners (\"\" is the shared ones). It never opens a calendar link."""
         return sum(1 for row in self._rows() if (row.get("owner") or "") in owners)
 
+    def owner_counts(self) -> dict[str, int]:
+        """How many calendars each owner has (\"\" is the shared ones). It never opens a calendar link."""
+        counts: dict[str, int] = {}
+        for row in self._rows():
+            who = row.get("owner") or ""
+            counts[who] = counts.get(who, 0) + 1
+        return counts
+
     def reminder_job_ids(self) -> set[str]:
         """The scheduled jobs the calendar made for its events (a reminder before each one)."""
         rows = self.db.execute("SELECT job_id FROM agenda_reminders", fetch="all") or []

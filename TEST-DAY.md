@@ -143,6 +143,17 @@ You need two people (steps 6 and 7). If nobody else is there, teach a second nam
 - [ ] The bin button next to a face or a voice still forgets only that face or voice. If it is the last one of a person, its question warns you that their memories and reminders would stay, and tells you to use **Forget completely**.
 - Please know: chats are not saved for one person, so what was said in a chat stays in the chat history. The audit log keeps only an id number for each chat, never a name.
 
+**Left behind by people she forgot before (update 11).** This part needs only your server, not the AI model. Do it after the part above, with a third name that you teach only for this test. If you never used the bin buttons before update 10, nothing is left behind from the past. The card then says so (that is a good result too), but still try the steps with the third name.
+
+- [ ] **Identity**, under "How she talks to each person", there is a card **Left behind by people she forgot before**. When nothing is left, it says **Nothing is left behind**, and **Clean up** is grey.
+- [ ] Make something be left behind on purpose, the old way. Teach a third name with a face (or a voice). Give it a memory (**Memory**, "Whose memory?"), a reminder in 20 minutes (**Agents**, **Remind me**) and a calendar (**Agents**, **Calendar**, "Whose calendar?"). Then press the **bin button** next to its last face (or voice) and say OK to the warning. Do **not** use Forget completely for this one.
+- [ ] Press **Look again**. The card says "She still keeps things for 1 person who is not on her list any more:" and lists numbers: memories, facts, the calendar (its secret link goes too), the reminders (and how many have not gone off yet), and the reminders the calendar made. It shows none of what she knows, and no name.
+- [ ] Press **Clean up**. A question comes up with the same numbers. It says what stays and that it cannot be undone. Press Cancel. Nothing is deleted: press **Look again** and the numbers are the same.
+- [ ] Press **Clean up** again and say OK. A message tells you what was deleted, and the card says **Nothing is left behind**. The third name's memory is gone from **Memory**, and its reminder and calendar are gone from **Agents**.
+- [ ] Person one and person two are as before (their memory, calendar, reminder and how she talks to them), and so are the shared memories.
+- [ ] This is the first time the new database question runs on **Render with Supabase**. If **Look again** shows a sentence that starts with "Could not look for what people she forgot before left behind" instead of numbers, copy that sentence into your report.
+- Please know: old reminder notices that already went off have a name and no id, so they are found by the name. If a person on your list has the same name, those notices are left alone.
+
 ## 11. The apps (30 minutes)
 
 **Android**
@@ -182,7 +193,7 @@ Test day results
 7  Voice ID (percent when it is me / when it is not):
 8  Voice check while I talk:
 9  Right now (card, switch, guest, phone):
-10 Update 6 screens, how she talks to each person, and Forget completely (website):
+10 Update 6 screens, how she talks to each person, Forget completely, and Left behind (website):
 11 Android app:
 11 Windows app:
 ```

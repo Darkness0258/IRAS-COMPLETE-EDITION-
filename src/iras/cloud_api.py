@@ -112,6 +112,7 @@ from iras.right_now import message_for as right_now_message, register_right_now_
 from iras.personality.routes import register_personality_routes
 from iras.identity.routes import register_identity_routes
 from iras.identity import forget as person_forget
+from iras.identity import leftovers as person_leftovers
 from iras.identity.store import IdentityStore
 from iras.voice.gemini_tts import (
     synthesize as gemini_synthesize,
@@ -5243,6 +5244,13 @@ class _MemoryOps:
 
     def forget_everything(self, person_id: str) -> dict:
         return person_forget.forget_everything(person_id, self._forgetting())
+
+    # Clean up what people she forgot before update 10 left behind.
+    def leftovers_preview(self) -> dict:
+        return person_leftovers.preview(self._forgetting())
+
+    def leftovers_clean(self, check: str) -> dict:
+        return person_leftovers.clean_up(self._forgetting(), check)
 
 
 register_identity_routes(app, _authorized, lambda: v5_runtime.db, memory_ops=_MemoryOps())
