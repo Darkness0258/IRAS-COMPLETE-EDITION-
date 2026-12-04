@@ -23,7 +23,7 @@ NAMES = [
     "Tell her what is going on around her", "Right now", "Live activity", "Next event", "Reminders due", "Who is here", "Hidden for a guest",
     "What should IRAS remember?", "Whose memory?", "Save to memory", "Each person's own memories",
     "Make the old memories mine", "Share all of their memories", "Forget completely",
-    "Left behind by people she forgot before", "Look again", "Clean up", "Nothing is left behind",
+    "Left behind by people she forgot before", "Look again", "Clean up", "Nothing is left behind", "Left behind", "Nothing was deleted",
     "How she talks to each person", "Uses the shared style", "Her own style", "Everyone else", "Start over",
     "Remind me", "What should she remind you about?", "When?", "Set reminder", "A private reminder for",
     "Synced",
@@ -32,7 +32,7 @@ NAMES = [
 
 def test_it_covers_everything_that_is_still_untested():
     low = DOC.lower()
-    for thing in ("render", "android", "windows", "gemini", "calendar", "face id", "voice id", "update 6", "update 7", "update 8", "update 9", "update 10", "update 11", "right now", "the voice check"):
+    for thing in ("render", "android", "windows", "gemini", "calendar", "face id", "voice id", "update 6", "update 7", "update 8", "update 9", "update 10", "update 11", "update 12", "right now", "the voice check"):
         assert thing in low, thing
     for step in ("Put it live on Render", "Start the two builds", "Check everything", "Her voice (Gemini)", "Your calendar link",
                  "Face ID with the webcam", "Voice ID with your microphone", "The voice check while you talk", "Right now (update 8)",
@@ -79,3 +79,23 @@ def test_it_names_no_secret_and_tells_you_not_to_send_any():
 
 def test_the_notes_point_to_it():
     assert "TEST-DAY.md" in NOTES
+
+
+def test_it_tells_you_to_ask_with_check_everything_before_anything_is_deleted():
+    # update 12: Check everything has two lines that only ask. The checklist lists them in step 3 and uses them in step 10,
+    # always BEFORE the part that deletes, so a database problem shows up without losing anything.
+    three = DOC.split("## 3.")[1].split("## 4.")[0]
+    assert "**Left behind**, **Forget completely**" in three and "(update 12)" in three and "never delete" in three
+    ten = DOC.split("## 10.")[1].split("## 11.")[0]
+    ask_forget = ten.index("First ask without deleting")
+    press_forget = ten.index("Press **Forget completely** for person two")
+    assert ask_forget < press_forget
+    ask_left = ten.index("First ask from Settings")
+    press_clean = ten.index("Press **Clean up**. A question comes up")
+    assert ask_left < press_clean
+    assert "do **not** press **Forget completely** below" in ten          # if the question fails, nothing is deleted
+    assert "must show exactly 1 more memory" in ten                       # the numbers are checked against what you gave person two
+    assert "**Left behind** line says **Nothing is left behind**" in ten  # and after Clean up
+    # the Check everything lines are named the way the page names them
+    for name in ("Left behind", "Forget completely"):
+        assert f'name: "{name}"' in PAGE

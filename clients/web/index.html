@@ -2722,7 +2722,7 @@ body[data-ready]:not(.intro-done) .rail, body[data-ready]:not(.intro-done) .topb
 
           <section class="set-card surface" aria-labelledby="setCheck" id="checkCard">
             <h2 class="h3" id="setCheck">Check everything</h2>
-            <p class="muted">One press tests the server, your access token, the AI, the database, her voice, Face ID, Voice ID, your calendar, your PC and this browser. Each line says what is wrong and what to do. It changes nothing. It makes one tiny speech request and plays no sound.</p>
+            <p class="muted">One press tests the server, your access token, the AI, the database, her voice, Face ID, Voice ID, what people she forgot before left behind, what Forget completely would delete, your calendar, Right now, your PC and this browser. Each line says what is wrong and what to do. It changes nothing: the two questions about forgetting only ask, they never delete. It makes one tiny speech request and plays no sound.</p>
             <div class="check-actions">
               <button class="btn primary" id="checkRun" type="button"><svg class="i i-sm" aria-hidden="true" focusable="false"><use href="#i-shield-check"/></svg><span>Run checks</span></button>
               <button class="btn" id="checkCopy" type="button" hidden><svg class="i i-sm" aria-hidden="true" focusable="false"><use href="#i-copy"/></svg><span>Copy report</span></button>
@@ -8092,8 +8092,15 @@ IRAS.closeDialog = closeDialog;
      GET  /v1/providers/status    does the server accept your token, and is an AI ready
      POST /v1/tts                 can she really speak (one short word, not played)
      GET  /v1/identity/status     Face ID and Voice ID
+     GET  /v1/identity/leftovers  what people she forgot before left behind (numbers only)
+     GET  /v1/identity/people     and  /v1/identity/people/{id}/forget-preview   what "Forget completely" would delete (numbers only)
      GET  /v1/calendar/status     and /v1/calendar/events   your calendar link
      GET  /v1/devices             is your PC online     GET /v1/remote/policy   how far a session may go
+
+   The two questions about forgetting (update 12) only ask. They are the same questions the Identity screen asks before
+   it deletes anything, so on Render with Supabase they are a safe first try of the database words. This script never
+   calls the two addresses that delete (/leftovers/clean and /forget-everything). A line holds numbers only: never a
+   memory, a fact, a reminder text, a calendar link, a name or an id, because the report is pasted to someone else.
 
    IRAS.check.run() / IRAS.check.report()
    ========================================================================== */
@@ -8114,6 +8121,17 @@ IRAS.closeDialog = closeDialog;
   const ICON = { wait: "loader-circle", ok: "circle-check", warn: "triangle-alert", fail: "circle-alert", skip: "circle-dot" };
   const WORD = { wait: "Checking", ok: "OK", warn: "Look at this", fail: "Problem", skip: "Skipped" };
   const TAG = { ok: "OK", warn: "WARN", fail: "FAIL", skip: "SKIP" };
+
+  /* words for the two questions about forgetting (numbers only) */
+  const count = (n, one, many) => n + " " + (n === 1 ? one : many);
+  const joined = (items) => items.length < 2 ? items.join("") : items.slice(0, -1).join(", ") + " and " + items[items.length - 1];
+  const ASK_AT_MOST = 10;   // how many people the "Forget completely" line asks about, one after the other
+  const said = (e) => String((e && e.message) || "");
+  /* A server that does not have the question at all (an older one, or one started without it). Not the same as
+     "I do not know that person", which a new server says when somebody was forgotten while we were asking. */
+  const oldServer = (e) => /^not found\.?$|answered 404|this server cannot/i.test(said(e));
+  const TOO_OLD = "Push the new version to GitHub and let Render redeploy. Then check again.";
+  const NOBODY = "Skipped: nobody is on her list yet, so there is nothing to ask about. Teach her a face or a voice in Identity, then check again.";
 
   /* what a failed call usually means, in words you can act on */
   function tokenFix(message) {
@@ -8189,6 +8207,66 @@ IRAS.closeDialog = closeDialog;
       if (!s.voice.available) return fail("Not available. " + (s.voice.reason || ""), "It needs numpy and onnxruntime on the server. Look at the Render build log.");
       const during = IRAS.autoid ? " Voice check while you talk: " + IRAS.autoid.hint() : "";
       return s.voice.models_ready ? ok("Ready." + during) : warn("Ready, but the voice model is not downloaded yet.", "The first recording downloads about 26 MB. After each Render restart it downloads again.");
+    } },
+
+    /* What people she forgot before left behind. The same read-only question as the card on Identity. It lists numbers
+       only and deletes nothing: the address that deletes (/leftovers/clean) is never called from here. */
+    { id: "leftbehind", name: "Left behind", needsToken: true, run: async () => {
+      let p;
+      try { p = await timed(IRAS.api("/v1/identity/leftovers"), 25000); }
+      catch (e) {
+        if (oldServer(e)) return warn("The server cannot say yet what people she forgot before left behind.", TOO_OLD);
+        throw e;
+      }
+      if (!p || typeof p !== "object") return fail("The server answered, but not in a way I can read.", "Look at the Render logs, then check again.");
+      if (p.nothing) return ok("Nothing is left behind. Everything private she keeps belongs to someone on her list.");
+      const n = (k) => Number(p[k]) || 0, people = n("people"), things = [];
+      if (n("memories")) things.push(count(n("memories"), "memory", "memories"));
+      if (n("facts")) things.push(count(n("facts"), "fact", "facts"));
+      if (n("calendars")) things.push(count(n("calendars"), "calendar", "calendars"));
+      if (n("reminders")) things.push(count(n("reminders"), "reminder", "reminders") + (n("reminders_waiting") ? " (" + n("reminders_waiting") + (n("reminders_waiting") === 1 ? " has" : " have") + " not gone off yet)" : ""));
+      if (n("calendar_reminders")) things.push(count(n("calendar_reminders"), "old reminder", "old reminders") + " that a calendar made");
+      if (n("phone_messages")) things.push(count(n("phone_messages"), "phone message", "phone messages"));
+      if (n("notices")) things.push(count(n("notices"), "old reminder notice", "old reminder notices"));
+      if (n("styles")) things.push("how she talked to " + count(n("styles"), "person", "people"));
+      return warn((people ? "She still keeps things for " + count(people, "person who is", "people who are") + " not on her list any more: " : "Only old reminder notices are left: ") + joined(things) + ".",
+        "Open Identity, look at the card \"Left behind by people she forgot before\", and press Clean up if the numbers are what you expect. If they surprise you, do not press it, and tell me.");
+    } },
+
+    /* What "Forget completely" would delete, for each person on her list, one after the other. The same read-only
+       question the button asks before it deletes. Numbers only, added up: no name and no id ever goes in the line. */
+    { id: "forgetq", name: "Forget completely", needsToken: true, run: async () => {
+      const list = ((await timed(IRAS.api("/v1/identity/people"), 25000)) || {}).people || [];
+      const sum = { faces: 0, voices: 0, memories: 0, facts: 0, calendars: 0, reminders: 0, waiting: 0, fromCalendars: 0, styles: 0 };
+      let answered = 0;
+      for (const person of list.slice(0, ASK_AT_MOST)) {
+        let plan;
+        try { plan = await timed(IRAS.api("/v1/identity/people/" + encodeURIComponent(person.person_id) + "/forget-preview"), 25000); }
+        catch (e) {
+          if (oldServer(e)) return warn("The server cannot say yet what Forget completely would delete.", TOO_OLD);
+          if (/do not know that person/i.test(said(e))) continue;   // that person was forgotten while we were asking: nothing to ask about
+          return fail("The server could not say what Forget completely would delete for a person on her list. " + said(e).slice(0, 160),
+            "Look at the Render logs. Until this works, the button Forget completely cannot ask its question, so it deletes nothing.");
+        }
+        if (!plan || typeof plan !== "object") return fail("The server answered, but not in a way I can read.", "Look at the Render logs, then check again.");
+        answered += 1;
+        const n = (k) => Number(plan[k]) || 0;
+        sum.faces += n("faces"); sum.voices += n("voices"); sum.memories += n("memories"); sum.facts += n("facts");
+        sum.calendars += n("calendars"); sum.reminders += n("reminders"); sum.waiting += n("reminders_waiting");
+        sum.fromCalendars += n("calendar_reminders"); sum.styles += plan.style ? 1 : 0;
+      }
+      if (!answered) return skip(NOBODY);
+      const items = [];
+      if (sum.faces) items.push(count(sum.faces, "face picture", "face pictures"));
+      if (sum.voices) items.push(count(sum.voices, "voice recording", "voice recordings"));
+      if (sum.memories) items.push(count(sum.memories, "memory", "memories"));
+      if (sum.facts) items.push(count(sum.facts, "fact", "facts"));
+      if (sum.calendars) items.push(count(sum.calendars, "calendar", "calendars"));
+      if (sum.reminders) items.push(count(sum.reminders, "reminder", "reminders") + (sum.waiting ? " (" + sum.waiting + (sum.waiting === 1 ? " has" : " have") + " not gone off yet)" : ""));
+      if (sum.fromCalendars) items.push(count(sum.fromCalendars, "reminder", "reminders") + " that calendars made");
+      if (sum.styles) items.push("how she talks to " + count(sum.styles, "person", "people"));
+      return ok("Asked about " + count(answered, "person", "people") + (list.length > ASK_AT_MOST ? " (the first " + ASK_AT_MOST + " of " + list.length + ")" : "") + ". The server answered each time. " +
+        "Forget completely would delete, all together: " + (joined(items) || "nothing but their names") + ". Nothing was deleted.");
     } },
 
     { id: "calendar", name: "Calendar", needsToken: true, run: async () => {

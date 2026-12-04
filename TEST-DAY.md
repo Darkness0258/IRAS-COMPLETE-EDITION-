@@ -39,10 +39,11 @@ This push does not start the builds (nothing in the Android or Windows files cha
 ## 3. Check everything (5 minutes)
 
 - [ ] **Settings**, **Check everything**, press **Run checks**.
-- You should see one line each for: Server, Access token, AI, Database, Her voice, Face ID, Voice ID, Calendar, **Right now**, Your PC, Microphone, Camera, Listening.
+- You should see one line each for: Server, Access token, AI, Database, Her voice, Face ID, Voice ID, **Left behind**, **Forget completely**, Calendar, **Right now**, Your PC, Microphone, Camera, Listening.
 - Each line says OK, "look at this", or a problem, and says what to do. "Look at this" is fine for things you have not set up yet (for example Calendar).
 - The **Database** line is the important one: it must say your Supabase database is connected, not temporary storage.
 - **Right now** must say it works.
+- **Left behind** and **Forget completely** (update 12) only ask. They never delete anything. **Left behind** says **Nothing is left behind**, or "look at this" with numbers if people you forgot before left things behind (you clean that up in step 10). **Forget completely** says how many people it asked, and adds up what the button **Forget completely** would delete for all of them. If nobody is on her list yet, it says it was skipped. That is fine now: you teach the first faces and voices in steps 6 and 7.
 - [ ] Press **Copy report**, and keep it. You will paste it at the end.
 - If a line is a problem: tell me the line. That is enough.
 
@@ -134,7 +135,8 @@ You need two people (steps 6 and 7). If nobody else is there, teach a second nam
 
 **Forget a person completely (update 10).** Use the second name you taught only for this test. This part needs only your server, not the AI model. Do it at the very end of this step, because it cannot be undone.
 
-- [ ] First give person two some things of their own: a memory (**Memory**, "Whose memory?" = person two), a reminder for person two in 20 minutes (**Agents**, **Remind me**), and a calendar for person two (**Agents**, **Calendar**, "Whose calendar?" = person two).
+- [ ] First ask without deleting: **Settings**, **Check everything**, **Run checks**. The **Forget completely** line asks, for everyone on her list, the same question the button asks. This is the first time that question runs on **Render with Supabase**. It must say OK and "Nothing was deleted". If it is a problem, do **not** press **Forget completely** below. Copy the line into your report instead. Write down the numbers it gives.
+- [ ] Now give person two some things of their own: a memory (**Memory**, "Whose memory?" = person two), a reminder for person two in 20 minutes (**Agents**, **Remind me**), and a calendar for person two (**Agents**, **Calendar**, "Whose calendar?" = person two). Press **Run checks** again. The **Forget completely** line must show exactly 1 more memory, 1 more reminder (1 has not gone off yet) and 1 more calendar than before (and, if that calendar has events in the next 7 days, some more reminders that the calendar made). If a number is off, copy both lines into your report.
 - [ ] **Identity**, "Each person's own memories": every person has a **Forget completely** button, next to the two others.
 - [ ] Press **Forget completely** for person two. A question comes up. It names person two and lists, with numbers, what will go: their face and voice, their name, their memories and facts, their calendar, their reminders (and how many have not gone off yet), and how she talks to them. It shows none of what she knows. It says that shared things stay, and that it cannot be undone.
 - [ ] Press Cancel. Nothing is deleted: the memory is still on **Memory** and the reminder is still on **Agents**.
@@ -147,9 +149,11 @@ You need two people (steps 6 and 7). If nobody else is there, teach a second nam
 
 - [ ] **Identity**, under "How she talks to each person", there is a card **Left behind by people she forgot before**. When nothing is left, it says **Nothing is left behind**, and **Clean up** is grey.
 - [ ] Make something be left behind on purpose, the old way. Teach a third name with a face (or a voice). Give it a memory (**Memory**, "Whose memory?"), a reminder in 20 minutes (**Agents**, **Remind me**) and a calendar (**Agents**, **Calendar**, "Whose calendar?"). Then press the **bin button** next to its last face (or voice) and say OK to the warning. Do **not** use Forget completely for this one.
+- [ ] First ask from Settings: **Check everything**, **Run checks**. The **Left behind** line says "look at this" and gives the same numbers as the card below, and nothing is deleted. Then go on.
 - [ ] Press **Look again**. The card says "She still keeps things for 1 person who is not on her list any more:" and lists numbers: memories, facts, the calendar (its secret link goes too), the reminders (and how many have not gone off yet), and the reminders the calendar made. It shows none of what she knows, and no name.
 - [ ] Press **Clean up**. A question comes up with the same numbers. It says what stays and that it cannot be undone. Press Cancel. Nothing is deleted: press **Look again** and the numbers are the same.
 - [ ] Press **Clean up** again and say OK. A message tells you what was deleted, and the card says **Nothing is left behind**. The third name's memory is gone from **Memory**, and its reminder and calendar are gone from **Agents**.
+- [ ] **Settings**, **Check everything**, **Run checks** once more: the **Left behind** line says **Nothing is left behind**.
 - [ ] Person one and person two are as before (their memory, calendar, reminder and how she talks to them), and so are the shared memories.
 - [ ] This is the first time the new database question runs on **Render with Supabase**. If **Look again** shows a sentence that starts with "Could not look for what people she forgot before left behind" instead of numbers, copy that sentence into your report.
 - Please know: old reminder notices that already went off have a name and no id, so they are found by the name. If a person on your list has the same name, those notices are left alone.
@@ -193,7 +197,7 @@ Test day results
 7  Voice ID (percent when it is me / when it is not):
 8  Voice check while I talk:
 9  Right now (card, switch, guest, phone):
-10 Update 6 screens, how she talks to each person, Forget completely, and Left behind (website):
+10 Update 6 screens, how she talks to each person, Forget completely, Left behind, and the two new Check everything lines (website):
 11 Android app:
 11 Windows app:
 ```

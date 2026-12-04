@@ -898,6 +898,256 @@ async function voiceTurn(page, kit, o = {}) {
     made.people = made.people.filter((id) => ![rita, tom, sam].some((x) => x.person_id === id));
   });
 
+  /* ------------------------------------------------------------------ Check everything: the two questions about forgetting */
+  await section("Check everything: what is left behind and what Forget completely would delete", async () => {
+    /* Update 12. Check everything has two lines that only ask: "Left behind" (GET /v1/identity/leftovers) and "Forget completely"
+       (GET /v1/identity/people, then GET .../forget-preview for each person, ten at most). The real page asks the real server code, so
+       every number is the server's own, and the test also looks at what is NOT changed afterwards: nothing. An older server, a server
+       that cannot, a failing server and a person forgotten while the question is open are acted by this test: it answers those two
+       questions itself (404, 503, 500) and leaves every other request alone. */
+    const leftNow = () => api("GET", "/v1/identity/leftovers");
+    const peopleNow = async () => (await api("GET", "/v1/identity/people")).people;
+    const previewOf = (id) => api("GET", "/v1/identity/people/" + encodeURIComponent(id) + "/forget-preview");
+    const start = await leftNow();
+    if (!start.nothing) await api("POST", "/v1/identity/leftovers/clean", { confirm: true, check: start.check });   // a clean start, whatever the sections before left
+
+    /* what the lines should say, written here from the plain words of the checklist (not from the script) */
+    const n1 = (n, one, many) => n + " " + (n === 1 ? one : many);
+    const joined = (xs) => (xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
+    const addUp = async (ids) => {
+      const t = { faces: 0, voices: 0, memories: 0, facts: 0, calendars: 0, reminders: 0, waiting: 0, fromCalendars: 0, styles: 0 };
+      for (const id of ids) {
+        const v = await previewOf(id);
+        t.faces += v.faces; t.voices += v.voices; t.memories += v.memories; t.facts += v.facts; t.calendars += v.calendars;
+        t.reminders += v.reminders; t.waiting += v.reminders_waiting; t.fromCalendars += v.calendar_reminders; t.styles += v.style ? 1 : 0;
+      }
+      return { t, asked: ids.length };
+    };
+    const forgetSay = ({ t, asked }, everyone) => {
+      const items = [];
+      if (t.faces) items.push(n1(t.faces, "face picture", "face pictures"));
+      if (t.voices) items.push(n1(t.voices, "voice recording", "voice recordings"));
+      if (t.memories) items.push(n1(t.memories, "memory", "memories"));
+      if (t.facts) items.push(n1(t.facts, "fact", "facts"));
+      if (t.calendars) items.push(n1(t.calendars, "calendar", "calendars"));
+      if (t.reminders) items.push(n1(t.reminders, "reminder", "reminders") + (t.waiting ? " (" + t.waiting + (t.waiting === 1 ? " has" : " have") + " not gone off yet)" : ""));
+      if (t.fromCalendars) items.push(n1(t.fromCalendars, "reminder", "reminders") + " that calendars made");
+      if (t.styles) items.push("how she talks to " + n1(t.styles, "person", "people"));
+      return "Asked about " + n1(asked, "person", "people") + (everyone > 10 ? " (the first 10 of " + everyone + ")" : "") + ". The server answered each time. " +
+        "Forget completely would delete, all together: " + (joined(items) || "nothing but their names") + ". Nothing was deleted.";
+    };
+    const TOO_OLD = "Push the new version to GitHub and let Render redeploy. Then check again.";
+    const LINE_IDS = ["server", "token", "ai", "database", "voice", "face", "voiceid", "leftbehind", "forgetq", "calendar", "rightnow", "pc", "mic", "cam", "listen"];
+    const finished = (page) => until(() => page.evaluate(() => { const b = document.getElementById("checkRun"); return !!b && !b.disabled && document.querySelectorAll("#checkList .check-row").length === 15 && !document.querySelector('#checkList [data-state="wait"]'); }), 120000, 300);
+    const lineOf = (page, id) => page.$eval('#checkList [data-check="' + id + '"]', (e) => ({ state: e.dataset.state, say: e.querySelector(".check-say").textContent, fix: (e.querySelector(".check-fix") || { textContent: "" }).textContent.replace(/^What to do: /, "") }));
+    const runAgain = async (page) => { await page.evaluate(() => IRAS.check.run()); await finished(page); };
+    const watch = (page) => { const seen = []; page.on("request", (r) => { const u = new URL(r.url()); if (u.origin === new URL(BASE).origin) seen.push({ method: r.method(), path: u.pathname }); }); return seen; };
+    const previews = (seen) => seen.filter((r) => /^\/v1\/identity\/people\/[^/]+\/forget-preview$/.test(r.path)).map((r) => r.path);
+    const world = async () => JSON.stringify({
+      memories: (await mems("")).map((m) => m.memory_id).sort(), jobs: (await jobs()).map((j) => j.job_id).sort(), feeds: (await feeds()).map((f) => f.feed_id).sort(),
+      people: (await peopleNow()).map((p) => p.person_id).sort(), facts: (await api("GET", "/qa/fact-keys")).keys.slice().sort(), left: await leftNow(),
+    });
+    const inTwoHours = new Date(Date.now() + 2 * 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, "+00:00");
+    const giveThings = async (who, tag) => {
+      await makeMemory("QA " + tag + " secret memory one", "person:" + who.person_id);
+      await makeMemory("QA " + tag + " secret memory two", "person:" + who.person_id);
+      await api("POST", "/qa/teach-fact", { person_id: who.person_id, key: "pet", value: "QA " + tag + " secret fact" });
+      await api("POST", "/v1/v5/schedules", { name: "Reminder: QA " + tag + " waiting", prompt: "[reminder:" + who.person_id + "] QA " + tag + " secret reminder", next_run: inTwoHours });
+      await api("POST", "/v1/calendar/feeds", { url: "https://example.com/qa-" + tag.toLowerCase() + "-secret-link.ics", name: "QA " + tag + " calendar", owner: who.person_id });
+      await api("POST", "/qa/teach-style", { person_id: who.person_id, text: "make it short and simple", times: 4 });   // how she talks to this person
+    };
+    const LEAK = /QA (Alice|Bob|Dora|Rita|Filler)|secret (memory|fact|reminder)|qa-[a-z]+-secret-link|example\.com|per_[0-9a-f]|https?:\/\//i;
+
+    /* ---- 1. nobody was forgotten the old way; Alice, Bob and Dora are on the list, Dora with things of her own ---- */
+    const before = await addUp((await peopleNow()).map((p) => p.person_id));
+    const dora = await makePerson("QA Dora");
+    await giveThings(dora, "Dora");
+    const ids = (await peopleNow()).map((p) => p.person_id);
+    const withDora = await addUp(ids);
+    check("the server's own numbers grow by exactly what Dora was given: 2 memories, 1 fact, 1 calendar, 1 reminder waiting, the reminders her calendar made, and how she talks to her",
+      ids.length === 3 && withDora.t.styles === before.t.styles + 1 && withDora.t.memories === before.t.memories + 2 && withDora.t.facts === before.t.facts + 1 && withDora.t.calendars === before.t.calendars + 1 &&
+      withDora.t.reminders === before.t.reminders + 1 && withDora.t.waiting === before.t.waiting + 1 && withDora.t.fromCalendars > before.t.fromCalendars, JSON.stringify({ before, withDora }));
+
+    const { page, ctx } = await openPage(browser, DESKTOP);
+    await go(page, "settings");
+    const worldBefore = await world();
+    const seen = watch(page);
+    await tap(page, "#checkRun");   // the real button, pressed like a person presses it
+    await finished(page);
+    const order = await page.$$eval("#checkList .check-row", (els) => els.map((e) => e.dataset.check));
+    check("on the screen there are fifteen lines, and the two new ones come after Voice ID and before Calendar", JSON.stringify(order) === JSON.stringify(LINE_IDS), JSON.stringify(order));
+    const left0 = await lineOf(page, "leftbehind"), forget0 = await lineOf(page, "forgetq");
+    check("Left behind says OK: Nothing is left behind, and has nothing to tell you to do", left0.state === "ok" && left0.say === "Nothing is left behind. Everything private she keeps belongs to someone on her list." && left0.fix === "", JSON.stringify(left0));
+    check("Forget completely says OK and adds up, in plain words, what the server says it would delete for every person on her list", forget0.state === "ok" && forget0.fix === "" && forget0.say === forgetSay(withDora, ids.length), JSON.stringify({ got: forget0, want: forgetSay(withDora, ids.length) }));
+    check("that sum includes Dora's own things, not only Alice's and Bob's", forget0.say.includes(n1(withDora.t.memories, "memory", "memories")) && withDora.t.memories >= 2, forget0.say);
+    check("pressing Run checks changed nothing: not one memory, reminder, calendar, fact or person, and what is left behind is the same", (await world()) === worldBefore);
+    const reads = seen.filter((r) => /^\/v1\/identity\//.test(r.path) && r.path !== "/v1/identity/status");
+    const wantReads = ["/v1/identity/leftovers", "/v1/identity/people"].concat(ids.map((id) => "/v1/identity/people/" + id + "/forget-preview")).sort();
+    check("the page asked exactly those questions, each one a plain GET: not one request that deletes was sent", reads.every((r) => r.method === "GET") && JSON.stringify(reads.map((r) => r.path).sort()) === JSON.stringify(wantReads), JSON.stringify(reads));
+    check("the only request that was not a plain read is the one tiny speech request that Check everything always made", seen.filter((r) => r.method !== "GET").map((r) => r.method + " " + r.path).join() === "POST /v1/tts", JSON.stringify(seen.filter((r) => r.method !== "GET")));
+    const report = await page.evaluate(() => IRAS.check.report());
+    const cardText = await innerText(page, "#checkCard");
+    check("the card on Settings says what the two new lines ask, and that they only ask and never delete", cardText.includes("what people she forgot before left behind") && cardText.includes("what Forget completely would delete") && cardText.includes("only ask, they never delete"), cardText.slice(0, 400));
+    check("the report has both lines, and holds no name, no id, no secret text, no address and no token", /\n\[OK\] Left behind: /.test(report) && /\n\[OK\] Forget completely: /.test(report) && !LEAK.test(report) && !report.includes(TOKEN), report.slice(0, 500));
+    await page.$eval('#checkList [data-check="leftbehind"]', (e) => e.scrollIntoView({ block: "center" }));   // so the picture shows the two new lines
+    await sleep(300);
+    await shot(page, "check-everything-forget-lines-desktop");
+    await axeRun(page, "Settings: Check everything with the two new lines (desktop)");
+
+    /* ---- 2. somebody was forgotten the old way: Left behind says to look, with the same numbers as the card, and deletes nothing ---- */
+    const rita = await makePerson("QA Rita");
+    await giveThings(rita, "Rita");
+    await api("DELETE", "/v1/identity/people/" + encodeURIComponent(rita.person_id));   // the old way: she goes from the list, her things stay
+    made.people = made.people.filter((id) => id !== rita.person_id);
+    const one = await leftNow(), worldB = await world();
+    seen.length = 0;
+    await runAgain(page);
+    const left1 = await lineOf(page, "leftbehind"), cal = one.calendar_reminders;
+    const leftSay = (o) => {
+      const items = [];
+      if (o.memories) items.push(n1(o.memories, "memory", "memories"));
+      if (o.facts) items.push(n1(o.facts, "fact", "facts"));
+      if (o.calendars) items.push(n1(o.calendars, "calendar", "calendars"));
+      if (o.reminders) items.push(n1(o.reminders, "reminder", "reminders") + (o.reminders_waiting ? " (" + o.reminders_waiting + (o.reminders_waiting === 1 ? " has" : " have") + " not gone off yet)" : ""));
+      if (o.calendar_reminders) items.push(n1(o.calendar_reminders, "old reminder", "old reminders") + " that a calendar made");
+      if (o.phone_messages) items.push(n1(o.phone_messages, "phone message", "phone messages"));
+      if (o.notices) items.push(n1(o.notices, "old reminder notice", "old reminder notices"));
+      if (o.styles) items.push("how she talked to " + n1(o.styles, "person", "people"));
+      return (o.people ? "She still keeps things for " + n1(o.people, "person who is", "people who are") + " not on her list any more: " : "Only old reminder notices are left: ") + joined(items) + ".";
+    };
+    const wantLeft = leftSay(one);
+    check("the server counts what Rita left as the test made it: 1 person, 2 memories, 1 fact, 1 calendar, 1 reminder waiting", one.people === 1 && one.memories === 2 && one.facts === 1 && one.calendars === 1 && one.reminders === 1 && one.reminders_waiting === 1 && cal >= 1, JSON.stringify(one));
+    check("Left behind now says to look at this, with those numbers and nothing else", left1.state === "warn" && left1.say === wantLeft, JSON.stringify({ got: left1.say, want: wantLeft }));
+    check("it says where to clean up, and to leave it alone if the numbers surprise you", left1.fix === "Open Identity, look at the card \"Left behind by people she forgot before\", and press Clean up if the numbers are what you expect. If they surprise you, do not press it, and tell me.", left1.fix);
+    check("Forget completely does not count Rita, because she is not on the list", (await lineOf(page, "forgetq")).say === forgetSay(withDora, ids.length));
+    check("nothing was deleted by asking: Rita's memories, fact, reminder and calendar are all still there, and the question says the same", (await world()) === worldB);
+    check("no request that deletes was sent this time either", seen.every((r) => r.method === "GET" || (r.method === "POST" && r.path === "/v1/tts")) && !seen.some((r) => /leftovers\/clean|forget-everything/.test(r.path)), JSON.stringify(seen.filter((r) => r.method !== "GET")));
+    await go(page, "identity");
+    const cardRows = await until(async () => { const r = await page.$$eval("#leftList .left-row", (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim())); return /^She still keeps things for 1 person/.test(r[0] || "") ? r : false; }, 8000, 100);
+    const same = ["2 memories", "1 fact", "1 reminder (1 has not gone off yet)"];
+    check("the card on Identity shows the same numbers as the line", !!cardRows && same.every((s) => cardRows.includes(s) && left1.say.includes(s)), JSON.stringify(cardRows));
+    await go(page, "settings");
+
+    /* the longest lines (numbers, and what to do) on the narrowest phone */
+    const phone = await openPage(browser, PHONES[0]);
+    await go(phone.page, "settings");
+    await tap(phone.page, "#checkRun");
+    await finished(phone.page);
+    await phone.page.$eval('#checkList [data-check="leftbehind"]', (e) => e.scrollIntoView({ block: "center" }));
+    await sleep(400);
+    const fit = await phone.page.evaluate(() => {
+      const rowsOf = ["leftbehind", "forgetq"].map((id) => document.querySelector('#checkList [data-check="' + id + '"]'));
+      return {
+        rows: rowsOf.length, inside: rowsOf.every((r) => { const b = r.getBoundingClientRect(); return b.left >= 0 && b.right <= window.innerWidth + 1; }),
+        notCut: rowsOf.every((r) => r.scrollWidth <= r.clientWidth + 1), noSideways: document.documentElement.scrollWidth <= window.innerWidth + 1,
+        warn: rowsOf[0].dataset.state,
+      };
+    });
+    check("on a 360 px phone the two lines, one with numbers and what to do, fit the screen: nothing sticks out and nothing is cut off", fit.rows === 2 && fit.inside && fit.notCut && fit.noSideways && fit.warn === "warn", JSON.stringify(fit));
+    await shot(phone.page, "check-everything-forget-lines-phone");
+    await phone.ctx.close();
+
+    await api("POST", "/v1/identity/leftovers/clean", { confirm: true, check: one.check });
+    await runAgain(page);
+    const left2 = await lineOf(page, "leftbehind");
+    check("after Clean up, the line says Nothing is left behind again", left2.state === "ok" && /^Nothing is left behind\./.test(left2.say), JSON.stringify(left2));
+
+    /* ---- 3. more than ten people: only the first ten are asked, in order, and the line says so ---- */
+    for (let i = 1; i <= 9; i++) await makePerson("QA Filler " + i);
+    const many = (await peopleNow()).map((p) => p.person_id);
+    seen.length = 0;
+    await runAgain(page);
+    const forgetMany = await lineOf(page, "forgetq");
+    const wantMany = forgetSay(await addUp(many.slice(0, 10)), many.length);
+    check("with " + many.length + " people, Forget completely says OK and that it asked about the first 10 of them", many.length >= 12 && forgetMany.state === "ok" && forgetMany.say === wantMany && /^Asked about 10 people \(the first 10 of \d+\)\./.test(forgetMany.say), JSON.stringify({ got: forgetMany.say, want: wantMany }));
+    check("exactly ten questions were asked, for the first ten people, one after the other", JSON.stringify(previews(seen)) === JSON.stringify(many.slice(0, 10).map((id) => "/v1/identity/people/" + id + "/forget-preview")), JSON.stringify(previews(seen)));
+    await ctx.close();
+
+    /* ---- 4. a server that is older, one that cannot, one that fails, and a person forgotten while it asks ---- */
+    const lies = await openPage(browser, DESKTOP);
+    await go(lies.page, "settings");
+    let mode = "old", goneId = "";
+    const asked = [];
+    await lies.page.setRequestInterception(true);
+    lies.page.on("request", (r) => {
+      const u = new URL(r.url());
+      const isLeft = r.method() === "GET" && u.pathname === "/v1/identity/leftovers";
+      const isPreview = r.method() === "GET" && /^\/v1\/identity\/people\/[^/]+\/forget-preview$/.test(u.pathname);
+      if (mode === "nobody" && r.method() === "GET" && u.pathname === "/v1/identity/people") return r.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ people: [] }) });
+      if (mode === "refused" && r.method() === "GET" && u.pathname === "/v1/providers/status") return r.respond({ status: 401, contentType: "application/json", body: JSON.stringify({ detail: "Unauthorized" }) });   // the token check is the one that is refused
+      if (!isLeft && !isPreview) return r.continue();
+      asked.push(u.pathname);
+      const say = (status, body, type = "application/json") => r.respond({ status, contentType: type, body: type === "application/json" ? JSON.stringify(body) : body });
+      if (mode === "old") return say(404, { detail: "Not Found" });
+      if (mode === "cannot") return say(503, { detail: isLeft ? "This server cannot clean up what forgotten people left behind." : "This server cannot forget everything about a person." });
+      if (mode === "broken") return say(500, "oops", "text/plain");
+      if (mode === "blank") return say(200, "<html><body>Service is waking up</body></html>", "text/html");   // answers, but not with JSON
+      if (mode === "gone" && isPreview && !goneId) { goneId = u.pathname.split("/")[4]; return say(404, { detail: "I do not know that person." }); }
+      return r.continue();
+    });
+    const tryMode = async (m) => { mode = m; goneId = ""; asked.length = 0; await runAgain(lies.page); return { left: await lineOf(lies.page, "leftbehind"), forget: await lineOf(lies.page, "forgetq") }; };
+    const countPreviews = () => asked.filter((p) => /forget-preview$/.test(p)).length;
+
+    for (const m of ["old", "cannot"]) {
+      const r = await tryMode(m);
+      check("a server that " + (m === "old" ? "does not have the questions yet (404)" : "cannot answer them (503)") + ": both lines say so, in words, and what to do",
+        r.left.state === "warn" && r.left.say === "The server cannot say yet what people she forgot before left behind." && r.left.fix === TOO_OLD &&
+        r.forget.state === "warn" && r.forget.say === "The server cannot say yet what Forget completely would delete." && r.forget.fix === TOO_OLD, JSON.stringify(r));
+      check("... and it did not keep asking: one question about one person was enough", countPreviews() === 1, JSON.stringify(asked));
+    }
+    const broken = await tryMode("broken");
+    check("a server that fails (500): both lines are a problem, and say to look at the Render logs",
+      broken.left.state === "fail" && broken.left.say === "The server answered 500." && broken.left.fix === "Look at the Render logs, then check again." &&
+      broken.forget.state === "fail" && broken.forget.say === "The server could not say what Forget completely would delete for a person on her list. The server answered 500." &&
+      broken.forget.fix === "Look at the Render logs. Until this works, the button Forget completely cannot ask its question, so it deletes nothing.", JSON.stringify(broken));
+    check("... and it stopped at the first problem instead of asking everybody", countPreviews() === 1, JSON.stringify(asked));
+
+    /* the promise in that last line, tried for real: while its question fails, the button Forget completely deletes nothing */
+    const worldC = await world();
+    const dialogs = [];
+    lies.page.on("dialog", async (d) => { dialogs.push(d.message()); await d.dismiss(); });
+    await go(lies.page, "identity");
+    await until(() => lies.page.$("[data-forget-all='" + dora.person_id + "']"), 8000, 100);
+    await tap(lies.page, "[data-forget-all='" + dora.person_id + "']");
+    const refused = await until(async () => /Could not check what she knows about QA Dora\. Nothing was deleted\./.test(await innerText(lies.page, "#ownHint")), 8000, 100);
+    check("while its question fails, the button Forget completely shows no question, says nothing was deleted, and deletes nothing", !!refused && dialogs.length === 0 && (await world()) === worldC, JSON.stringify({ hint: await innerText(lies.page, "#ownHint"), dialogs }));
+    await go(lies.page, "settings");
+
+    const blank = await tryMode("blank");
+    check("a server that answers with a page and not with JSON (200): both lines are a problem, not a good line",
+      blank.left.state === "fail" && blank.left.say === "The server answered, but not in a way I can read." && blank.forget.state === "fail" && blank.forget.say === "The server answered, but not in a way I can read.", JSON.stringify(blank));
+
+    const gone = await tryMode("gone");
+    const rest = many.slice(0, 10).filter((id) => id !== goneId);   // the first ten are asked; the one that is gone adds nothing
+    check("a person forgotten while it asks (the server then says it does not know them) is not a problem: the line asks about the rest",
+      !!goneId && gone.forget.state === "ok" && gone.forget.say === forgetSay(await addUp(rest), many.length) && gone.left.state === "ok", JSON.stringify({ goneId, forget: gone.forget }));
+
+    /* nobody on her list: nothing was tested, so the line says Skipped and not OK, and no question is sent */
+    const nobody = await tryMode("nobody");
+    check("with nobody on her list, Forget completely says Skipped (not OK, because nothing was tested), and asks nothing",
+      nobody.forget.state === "skip" && nobody.forget.say === "Skipped: nobody is on her list yet, so there is nothing to ask about. Teach her a face or a voice in Identity, then check again." && countPreviews() === 0, JSON.stringify({ forget: nobody.forget, asked }));
+
+    /* a token the server refuses: both lines wait for it, so they are skipped and nothing is asked */
+    const refusedRun = await tryMode("refused");
+    check("when the server refuses the token, both lines are skipped with the reason, and the two questions are not even sent",
+      refusedRun.left.state === "skip" && refusedRun.left.say === "Skipped: fix the access token first." && refusedRun.forget.state === "skip" && refusedRun.forget.say === "Skipped: fix the access token first." && asked.length === 0, JSON.stringify({ refusedRun, asked }));
+    await lies.ctx.close();
+
+    /* ---- 5. in the dark, the same lines are readable ---- */
+    const dark = await openPage(browser, DESKTOP, "dark");
+    await go(dark.page, "settings");
+    await tap(dark.page, "#checkRun");
+    await finished(dark.page);
+    await axeRun(dark.page, "Settings: Check everything with the two new lines (dark)");
+    await dark.ctx.close();
+
+    /* ---- tidy up: update 10's own way, so the next sections see only Alice and Bob ---- */
+    for (const id of many.filter((x) => x !== alice.person_id && x !== bob.person_id)) await api("POST", "/v1/identity/people/" + encodeURIComponent(id) + "/forget-everything", { confirm: true });
+    made.people = made.people.filter((id) => many.indexOf(id) < 0 || id === alice.person_id || id === bob.person_id);
+    const end = await leftNow();
+    check("this section left nothing behind, and only Alice and Bob are on the list again", end.nothing === true && (await peopleNow()).map((p) => p.person_id).sort().join() === [alice.person_id, bob.person_id].sort().join(), JSON.stringify(end));
+  });
+
   /* ------------------------------------------------------------------ Agents */
   await section("Agents screen: reminders and calendars", async () => {
     const { page, ctx } = await openPage(browser, DESKTOP);
