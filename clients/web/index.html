@@ -6425,6 +6425,13 @@ IRAS.closeDialog = closeDialog;
      delete, and what people she forgot before left behind) always get an object back, so anything else cannot be read. */
   const readable = (a) => !!a && typeof a === "object" && !Array.isArray(a);
   const UNREADABLE = "The server answered, but not in a way I can read.";
+  /* The other half: the step that DELETES got an answer that is not JSON. The server may have deleted everything, a part,
+     or nothing, and this page cannot know, so it says exactly that and sends the person to the list, which shows the truth. */
+  const CANNOT_TELL = "I cannot tell if anything was deleted.";
+  const LOOK = " Look at the list.";
+  /* The list could not be read again after something was said. "Look at the list" is then no help (there is no list), so it goes. */
+  const afterLook = (msg) => (msg ? String(msg).replace(LOOK, "") + " I could not look again. " + UNREADABLE : UNREADABLE);
+  const UNREAD = new Error(UNREADABLE);   // thrown inside a load when its answer cannot be read, so its catch can tell it from a real failure
   const STEPS = ["Look straight at the camera.", "Turn a little to the left.", "Turn a little to the right.", "Look straight again.", "Tilt your head a little."];
   const LINES = [
     "Hello IRAS, it is me. Please remember my voice, so you know when I am the one talking.",
@@ -6844,14 +6851,19 @@ IRAS.closeDialog = closeDialog;
     let ok = false;
     try {
       const r = await IRAS.api(base + "/forget-everything", json({ confirm: true }));
-      const d = (r && r.deleted) || {}, parts = [];
-      if (d.memories) parts.push(count(d.memories, "memory", "memories"));
-      if (d.facts) parts.push(count(d.facts, "fact", "facts"));
-      if (d.calendars) parts.push(count(d.calendars, "calendar", "calendars"));
-      if (d.reminders) parts.push(count(d.reminders, "reminder", "reminders"));
-      ownMsg = "Forgot " + who.name + " completely." + (parts.length ? " Deleted " + joined(parts) + " too." : "");
-      ok = true;
-      toast(ownMsg, { icon: "check", timeout: 7000 });
+      if (!readable(r)) {   // OK, but not with an object: it may have been done, in part or not at all. Do not say "Forgot".
+        ownMsg = CANNOT_TELL + LOOK;
+        toast(ownMsg, { icon: "cloud-off", timeout: 9000 });
+      } else {
+        const d = r.deleted || {}, parts = [];
+        if (d.memories) parts.push(count(d.memories, "memory", "memories"));
+        if (d.facts) parts.push(count(d.facts, "fact", "facts"));
+        if (d.calendars) parts.push(count(d.calendars, "calendar", "calendars"));
+        if (d.reminders) parts.push(count(d.reminders, "reminder", "reminders"));
+        ownMsg = "Forgot " + who.name + " completely." + (parts.length ? " Deleted " + joined(parts) + " too." : "");
+        ok = true;
+        toast(ownMsg, { icon: "check", timeout: 7000 });
+      }
     } catch (e) {
       ownMsg = "Could not forget " + who.name + " completely. " + (e.message || "");
       toast(ownMsg, { icon: "cloud-off", timeout: 9000 });
@@ -6881,8 +6893,14 @@ IRAS.closeDialog = closeDialog;
 
   async function loadStyle() {
     try {
-      styles = await IRAS.api("/v1/personality/people");
-      $("#styleHint").textContent = (styles.people || []).length ? styleMsg : "She does not know anyone yet. Teach her a face or a voice above.";
+      const r = await IRAS.api("/v1/personality/people");
+      if (!readable(r)) {   // OK, but not with an object: show nothing, and say why (after a Start over, that is said first)
+        styles = null;
+        $("#styleHint").textContent = afterLook(styleMsg);
+      } else {
+        styles = r;
+        $("#styleHint").textContent = (styles.people || []).length ? styleMsg : "She does not know anyone yet. Teach her a face or a voice above.";
+      }
     } catch (e) {
       styles = null;
       $("#styleHint").textContent = "Could not load how she talks to each person. " + (e.message || "");
@@ -6911,6 +6929,7 @@ IRAS.closeDialog = closeDialog;
     if (!leftBusy) loadLeft();   // it needs neither the faces nor the voice, so it does not wait for them
     try {
       const [s, p] = await Promise.all([IRAS.api("/v1/identity/status"), IRAS.api("/v1/identity/people")]);
+      if (!readable(s) || !readable(p)) throw UNREAD;   // OK, but not with objects: say so, not "Cannot read properties of null"
       const people = p.people || [], v = s.voice || {};
       const withFace = people.filter((x) => x.faces > 0), withVoice = people.filter((x) => x.voices > 0);
       badge("#faceBadge", withFace.length);
@@ -6927,15 +6946,14 @@ IRAS.closeDialog = closeDialog;
       $("#voiceList").innerHTML = withVoice.map((x) => row(x, x.voices, "recording", "data-forget-voice")).join("");
       if (!styleBusy) loadStyle();
     } catch (e) {
-      const m = e.message || "Cannot reach your server.";
+      const unread = e === UNREAD, m = unread ? UNREADABLE : (e.message || "Cannot reach your server.");
       $("#faceHint").textContent = m;
       $("#voiceHint").textContent = m;
       known = []; drawOwn();
-      $("#ownHint").textContent = m;
+      $("#ownHint").textContent = unread && ownMsg ? afterLook(ownMsg) : m;   // what was just done is said first
       styles = null; drawStyle();
-      $("#styleHint").textContent = m;
-      left = null; drawLeft();
-      $("#leftHint").textContent = m;
+      $("#styleHint").textContent = unread && styleMsg ? afterLook(styleMsg) : m;
+      if (!unread) { left = null; drawLeft(); $("#leftHint").textContent = m; }   // an unreadable answer: the Clean up card looked for itself and says it itself
     }
   }
 
@@ -7009,7 +7027,7 @@ IRAS.closeDialog = closeDialog;
       if (readable(left)) $("#leftHint").textContent = leftMsg;
       else {   // OK, but not with an object: list nothing, and say why. After a clean up something WAS deleted, so that is said first.
         left = null;
-        $("#leftHint").textContent = leftMsg ? leftMsg + " I could not look again. " + UNREADABLE : UNREADABLE + " Nothing was deleted.";
+        $("#leftHint").textContent = leftMsg ? afterLook(leftMsg) : UNREADABLE + " Nothing was deleted.";
       }
     } catch (e) {
       left = null;
@@ -7026,13 +7044,18 @@ IRAS.closeDialog = closeDialog;
     $("#leftHint").textContent = "Cleaning up…";
     try {
       const r = await IRAS.api("/v1/identity/leftovers/clean", json({ confirm: true, check: shown.check }));
-      const d = (r && r.deleted) || {}, parts = [];
-      if (d.memories) parts.push(count(d.memories, "memory", "memories"));
-      if (d.facts) parts.push(count(d.facts, "fact", "facts"));
-      if (d.calendars) parts.push(count(d.calendars, "calendar", "calendars"));
-      if (d.reminders) parts.push(count(d.reminders, "reminder", "reminders"));
-      leftMsg = "Cleaned up." + (parts.length ? " Deleted " + joined(parts) + ", and the rest that was left." : "");
-      toast(leftMsg, { icon: "check", timeout: 7000 });
+      if (!readable(r)) {   // OK, but not with an object: it may have been done, in part or not at all. Do not say "Cleaned up."
+        leftMsg = CANNOT_TELL + LOOK;
+        toast(leftMsg, { icon: "cloud-off", timeout: 9000 });
+      } else {
+        const d = r.deleted || {}, parts = [];
+        if (d.memories) parts.push(count(d.memories, "memory", "memories"));
+        if (d.facts) parts.push(count(d.facts, "fact", "facts"));
+        if (d.calendars) parts.push(count(d.calendars, "calendar", "calendars"));
+        if (d.reminders) parts.push(count(d.reminders, "reminder", "reminders"));
+        leftMsg = "Cleaned up." + (parts.length ? " Deleted " + joined(parts) + ", and the rest that was left." : "");
+        toast(leftMsg, { icon: "check", timeout: 7000 });
+      }
     } catch (e) {
       leftMsg = e.message || "Could not clean up.";   // the server's own sentence: what is still there, or that nothing was deleted
       toast(leftMsg, { icon: "cloud-off", timeout: 9000 });

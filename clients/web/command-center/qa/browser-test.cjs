@@ -682,6 +682,7 @@ async function voiceTurn(page, kit, o = {}) {
       const u = new URL(r.url()).pathname;
       if (mode === "preview-fails" && r.method() === "GET" && /\/forget-preview$/.test(u)) r.respond(say(503, { detail: "This server cannot forget everything about a person." }));
       else if (mode === "preview-not-json" && r.method() === "GET" && /\/forget-preview$/.test(u)) r.respond(aPage);
+      else if (mode === "forget-not-json" && r.method() === "POST" && /\/forget-everything$/.test(u)) r.respond(aPage);   // pretended: nothing real is deleted here
       else if (mode === "forget-fails" && r.method() === "POST" && /\/forget-everything$/.test(u)) r.respond(say(500, { detail: "I forgot most of it, but not calendars. They are still on her list. Press Forget completely again to finish." }));
       else if (mode === "fake-people" && r.method() === "GET" && u === "/v1/identity/people") r.respond(say(200, { people: [
         { person_id: "per_qa_last", name: "QA Last", faces: 0, voices: 1 },
@@ -716,6 +717,18 @@ async function voiceTurn(page, kit, o = {}) {
     check("the person is still on the list", !!(await page.$(button(stuck))));
     page.off("dialog", watch);
     page.off("request", noteSent);
+
+    /* the question is answered Yes, and the step that DELETES gets a page that is not JSON (update 14): the screen must not say "Forgot".
+       The answer is pretended, so nothing real is deleted and the person is really still on the list. */
+    mode = "forget-not-json";
+    asked = nextDialog(page, true);
+    await page.click(button(stuck));
+    await asked;
+    const cannotTell = await until(async () => (await innerText(page, "#ownHint")) === "I cannot tell if anything was deleted. Look at the list.", 8000, 100);
+    check("when the delete step gets a page that is not JSON, you are told that nobody can tell if anything was deleted", !!cannotTell, await innerText(page, "#ownHint"));
+    check("it does not say Forgot, on the screen or in a message box", !/Forgot/.test(await innerText(page, "#ownHint")) && !(await toasts(page)).some((t) => /Forgot QA Stuck/.test(t)), JSON.stringify(await toasts(page)));
+    check("a message box says the same", (await toasts(page)).some((t) => t === "I cannot tell if anything was deleted. Look at the list."), JSON.stringify(await toasts(page)));
+    check("the list was read again and shows the truth: the person is still on it, and the buttons work", !!(await page.$(button(stuck))) && (await page.$$eval("#ownList button", (b) => b.every((x) => !x.disabled))));
 
     /* the server fails half way: you are told in plain words, and the person is still there to try again */
     mode = "forget-fails";
@@ -850,6 +863,7 @@ async function voiceTurn(page, kit, o = {}) {
       if (mode === "clean-fails" && r.method() === "POST" && u === "/v1/identity/leftovers/clean") r.respond(say(500, { detail: "I cleaned most of it, but not calendars and reminders. It is still there. Press Clean up again to finish." }));
       else if (mode === "cannot" && r.method() === "GET" && u === "/v1/identity/leftovers") r.respond(say(503, { detail: "This server cannot clean up what forgotten people left behind." }));
       else if (mode === "not-json" && r.method() === "GET" && u === "/v1/identity/leftovers") r.respond(aPage);
+      else if (mode === "clean-not-json" && r.method() === "POST" && u === "/v1/identity/leftovers/clean") r.respond(aPage);   // pretended: nothing real is deleted here
       else if (mode === "clean-then-not-json" && r.method() === "POST" && u === "/v1/identity/leftovers/clean") r.respond(say(200, { deleted: { memories: 3 } }));   // pretended: nothing real is deleted here
       else if (mode === "clean-then-not-json" && r.method() === "GET" && u === "/v1/identity/leftovers") r.respond(aPage);
       else r.continue();
@@ -896,6 +910,21 @@ async function voiceTurn(page, kit, o = {}) {
     check("after a Clean up the card does not say that nothing was deleted, when it cannot look again", !!afterClean && !/Nothing was deleted/.test(await innerText(page, "#leftHint")), await innerText(page, "#leftHint"));
     check("and it lists nothing, with Clean up off and Look again on", (await rowsOf()).length === 0 && (await page.$eval("#leftClean", (b) => b.disabled)) && (await page.$eval("#leftLook", (b) => !b.disabled)));
     check("the real server still has everything the card showed (the pretended answer deleted nothing)", (await leftNow()).nothing !== true, "the server says nothing is left behind: " + ((await leftNow()).nothing === true));
+
+    /* the Yes, and the clean up step gets a page that is not JSON (update 14): the card must not say "Cleaned up." The look that follows works,
+       so the numbers are listed again, and the sentence tells you to look at them. The answer is pretended, so nothing real is deleted. */
+    mode = "off";
+    await tap(page, "#leftLook");
+    await until(async () => /^She still keeps things for 2 people/.test((await rowsOf())[0] || ""), 8000, 100);
+    mode = "clean-not-json";
+    const toastsBefore = (await toasts(page)).length;   // the step before already showed a "Cleaned up." message: only the new ones count
+    asked = nextDialog(page, true);
+    await page.click("#leftClean");
+    await Promise.race([asked, sleep(8000)]);
+    const cannotTellCard = await until(async () => (await innerText(page, "#leftHint")) === "I cannot tell if anything was deleted. Look at the list.", 8000, 100);
+    check("when the clean up step gets a page that is not JSON, the card says nobody can tell if anything was deleted", !!cannotTellCard, await innerText(page, "#leftHint"));
+    check("it does not say Cleaned up, on the card or in a message box", !/Cleaned up/.test(await innerText(page, "#leftHint")) && !(await toasts(page)).slice(toastsBefore).some((t) => /^Cleaned up/.test(t)) && (await toasts(page)).slice(toastsBefore).some((t) => t === "I cannot tell if anything was deleted. Look at the list."), JSON.stringify((await toasts(page)).slice(toastsBefore)));
+    check("and the card looked again: the numbers are listed, with Clean up on", /^She still keeps things for 2 people/.test((await rowsOf())[0] || "") && !(await page.$eval("#leftClean", (b) => b.disabled)), JSON.stringify(await rowsOf()));
     mode = "off";   // from here every request simply goes on (interception stays on: turning it off while a request is in flight breaks that request)
 
     /* the Yes: both people go, with everything of theirs, and only theirs */
@@ -945,6 +974,56 @@ async function voiceTurn(page, kit, o = {}) {
     /* tidy up: Sam goes completely (update 10's own way), so the next sections see only Alice and Bob */
     await api("POST", "/v1/identity/people/" + encodeURIComponent(sam.person_id) + "/forget-everything", { confirm: true });
     made.people = made.people.filter((id) => ![rita, tom, sam].some((x) => x.person_id === id));
+  });
+
+  /* ------------------------------------------------------------------ a whole server answer that cannot be read (update 14) */
+  await section("Identity screen: a server that answers pages that are not JSON", async () => {
+    const SAID = "The server answered, but not in a way I can read.";
+    const aPage = { status: 200, contentType: "text/html; charset=utf-8", body: "<!doctype html><html><body><h1>Please wait, the server is waking up</h1></body></html>" };   // OK, but not JSON
+    const { page, ctx } = await openPage(browser, DESKTOP);
+    await page.setRequestInterception(true);
+    let mode = "off";
+    const sentNow = [];
+    page.on("request", (r) => {
+      const u = new URL(r.url()).pathname;
+      if (r.method() !== "GET") sentNow.push(r.method() + " " + u);
+      const all = ["/v1/identity/status", "/v1/identity/people", "/v1/personality/people", "/v1/identity/leftovers"];
+      if (mode === "all" && r.method() === "GET" && all.includes(u)) r.respond(aPage);
+      else if (mode === "style" && r.method() === "GET" && u === "/v1/personality/people") r.respond(aPage);
+      else r.continue();
+    });
+    const hints = () => page.evaluate(() => Object.fromEntries(["faceHint", "voiceHint", "ownHint", "styleHint", "leftHint"].map((id) => [id, (document.getElementById(id) || { textContent: "" }).textContent.trim()])));
+
+    /* A: the whole server answers pages that are not JSON when the screen opens */
+    mode = "all";
+    await go(page, "identity");
+    const allSaid = await until(async () => { const h = await hints(); return h.faceHint === SAID && h.styleHint === SAID && h.leftHint === SAID + " Nothing was deleted."; }, 8000, 100);
+    let h = await hints();
+    check("when every answer is a page that is not JSON, the hints say so in the same words", !!allSaid && h.faceHint === SAID && h.voiceHint === SAID && h.ownHint === SAID && h.styleHint === SAID, JSON.stringify(h));
+    check("the Clean up card says so too, and says that nothing was deleted (a look deletes nothing)", h.leftHint === SAID + " Nothing was deleted.", h.leftHint);
+    check("no hint shows the computer's message", !Object.values(h).some((t) => /Cannot read properties|reading 'people'/.test(t)), JSON.stringify(h));
+    check("nothing is listed, Clean up is off, and Look again works", (await page.$$eval("#ownList .own-row", (e) => e.length)) === 0 && (await page.$$eval("#styleList .style-row", (e) => e.length)) === 0 && (await page.$$eval("#leftList .left-row", (e) => e.length)) === 0 && (await page.$eval("#leftClean", (b) => b.disabled)) && !(await page.$eval("#leftLook", (b) => b.disabled)));
+    check("nothing was sent that changes anything", sentNow.length === 0, JSON.stringify(sentNow));
+    await shot(page, "identity-not-json-desktop");
+    await axeRun(page, "Identity: a server that answers pages that are not JSON (desktop)");
+
+    /* the next good answers clear the words */
+    mode = "off";
+    await go(page, "home"); await go(page, "identity");
+    const back = await until(async () => { const x = await hints(); return x.faceHint !== SAID && x.ownHint !== SAID && x.styleHint !== SAID && x.leftHint !== SAID + " Nothing was deleted."; }, 8000, 100);
+    check("the next good answers clear the words, and the people are listed again", !!back && (await page.$$eval("#ownList .own-row", (e) => e.length)) >= 2, JSON.stringify(await hints()));
+
+    /* B: only "How she talks to each person" gets a page that is not JSON */
+    mode = "style";
+    await go(page, "home"); await go(page, "identity");
+    const styleSaid = await until(async () => (await hints()).styleHint === SAID, 8000, 100);
+    h = await hints();
+    check("when only how she talks gets a page that is not JSON, that card says so in the same words, not the computer's message", !!styleSaid && !/Cannot read properties|Could not load how she talks/.test(h.styleHint), JSON.stringify(h));
+    check("and the rest of the screen is fine: the people are listed and the other hints are clear", (await page.$$eval("#ownList .own-row", (e) => e.length)) >= 2 && h.faceHint !== SAID && h.ownHint !== SAID, JSON.stringify(h));
+    mode = "off";
+    await go(page, "home"); await go(page, "identity");
+    check("and the card comes back with the next good answer", !!(await until(() => page.$$eval("#styleList .style-row", (e) => e.length >= 3), 8000, 100)) && (await hints()).styleHint !== SAID);
+    await ctx.close();
   });
 
   /* ------------------------------------------------------------------ Check everything: the two questions about forgetting */

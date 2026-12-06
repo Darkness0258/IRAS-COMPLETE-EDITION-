@@ -6,6 +6,32 @@
 3. Render rebuilds (the first build is longer, it installs the Face ID and calendar packages). Then open the site and press Ctrl+F5.
 4. This push does not start the Android or Windows builds, because nothing in them changed. The phone and PC apps show the same screen, so they get the new screens as soon as Render is live.
 
+## A delete answer that cannot be read is now said out loud (new, update 14)
+
+- **What it does:** update 13 fixed two questions on the **Identity** screen. Three places were left, where the server says "OK" but sends a web page instead of data (a wrong address, a sign-in page, a server that is still waking up). Now they speak:
+  - **C. The step that deletes.** After you say yes to **Forget completely** or **Clean up**, a web page used to give "Forgot Sara completely." or "Cleaned up." Nobody could tell if that was true. Now the screen and the message box say **I cannot tell if anything was deleted. Look at the list.** The list is loaded again at once, and the list shows the truth: if the person or the numbers are still there, press the button again.
+  - **A. The whole screen.** If the whole server answers a web page when you open **Identity**, every hint used to show a computer message: "Cannot read properties of null (reading 'people')". Now every hint says **The server answered, but not in a way I can read.** The **Clean up** card says it with "Nothing was deleted", like in update 13 (a look deletes nothing).
+  - **B. How she talks to each person.** The same: the card says the sentence. If only this card gets the page, the rest of the screen stays as it was.
+- **Things I did on purpose:**
+  - I did **not** write "Nothing was deleted" in case C, because it could be false. "I cannot tell" is the only true thing.
+  - If the list cannot be read again either, the screen says both and leaves out "Look at the list" (there is no list then): "I cannot tell if anything was deleted. I could not look again. The server answered, but not in a way I can read." The same goes for a message that was already there, for example "Cleaned up. Deleted 3 memories, and the rest that was left. I could not look again. ...".
+  - When nobody can tell if a person was forgotten, she is **not** taken off "Who is here". That only happens when the server said so plainly.
+  - A page that is not JSON means: no data at all, or data that is not an object (a word, a number, true, a list). The server always sends an object for these answers.
+- **Nothing else changed.** No server change. Same questions, same addresses. The delete step is still only sent after the question and a Yes. Good answers and failing servers say what they said before (tests watch that).
+- **Try it:** you cannot easily make a real server do this, so the tests act it out (see **My tests**). If you see the new sentence on test day, it usually means Render is still waking up. `TEST-DAY.md` says so under **If something goes wrong**.
+- **I found more places like this (I did not change them here).** I read the code; I did not run these:
+  - **D. Start over** (How she talks): the server's answer is not looked at, so with a web page the card says "She is back to how she starts out with Sara." and nobody can tell if it is true. Same problem as C.
+  - **E. Make the old memories mine** and **Share all of their memories**: with a web page the screen says "There was nothing shared to give to Sara." or "Sara had no memories of their own to share." That can be false after a move that did happen.
+  - **F. Check my face** shows a computer message ("Cannot read properties of null (reading 'liveness')"). **Check my voice** stays on "Checking..." and shows nothing. Nothing is changed or deleted in either.
+  - **G. Teach her my face** and **Teach her my voice**: with a web page, a picture or a recording counts as taught, so the screen can say "Done. I know your face now" when the server did not keep it.
+  - D and E can say something false, so I would do those two first. Then F and G.
+- **Files:** `clients/web/command-center/src/js/75-identity.js` and the rebuilt `clients/web/index.html`; `tests/test_command_center_unreadable_delete.py` (new); `tests/test_command_center_unreadable_answers.py` (one line: it watched the exact code that I improved, so it now watches the new helper); `clients/web/command-center/qa/browser-test.cjs`; `TEST-DAY.md`; this file.
+- **My tests:**
+  - Python: **1462 passed**. The **same 42 old tests failed and the same 1 error** as before, by name (I compared the two lists). No new test fails. **40 tests are new**: 3 read the source and the built page, and the rest run the real script under Node with a pretend page and a pretend server and press the real buttons. They try no data, a word, a number, true and a list, for the delete step of the button, the delete step of the card, the whole screen and the style card. They check that the words reach the screen, that the list is read again, that "Forgot" and "Cleaned up" never appear, that the person stays in "Who is here" when nobody can tell, and that good answers and failing servers behave as before. I ran the new tests on the old code too: 32 of the 40 fail there (the other 8 check the "as before" cases), and all pass now.
+  - Real browser (Chrome, with your real server code): **17 new checks**. All passed: the Identity sections (127 checks) and every other section (272 checks), run in two parts. On the old code 9 of the new checks failed, with exactly these three problems. There is a new section, **Identity screen: a server that answers pages that are not JSON**, and it also runs the accessibility check (axe).
+  - I **broke the fix on purpose 12 times** (for example: say "Forgot" anyway, no check on the delete answer, no check on the whole screen, check only one of the two lists, change one letter of the sentence, take the person off "Who is here" anyway). **The Python tests caught 11.** The 12th change does not change what the page does (the error already carries the same words), so there is nothing to catch.
+- **Not tested, because I cannot:** this on **Render with Supabase** (a real server rarely does this), and inside the Android and Windows apps.
+
 ## A server answer that cannot be read is now said out loud (new, update 13)
 
 - **What it does:** two places on the **Identity** screen went quiet when the server said "OK" but sent a web page instead of data. (That can happen with a wrong address, a sign-in page, or a server that is still waking up.) Now they speak:

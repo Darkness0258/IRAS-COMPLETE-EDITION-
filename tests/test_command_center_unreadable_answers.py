@@ -66,7 +66,7 @@ def test_the_card_checks_the_answer_and_after_a_clean_up_it_never_says_that_noth
     assert 'left = await IRAS.api("/v1/identity/leftovers");' in LOAD
     assert 'if (readable(left)) $("#leftHint").textContent = leftMsg;' in LOAD
     assert 'UNREADABLE + " Nothing was deleted."' in LOAD                           # a plain look deletes nothing
-    assert 'leftMsg + " I could not look again. " + UNREADABLE' in LOAD             # after a clean up something WAS deleted: that comes first
+    assert 'afterLook(leftMsg)' in LOAD                                             # after a clean up something WAS deleted: that comes first (update 14: "Look at the list" goes, there is no list)
     assert LOAD.count("left = null;") == 2                                          # an answer that cannot be read and a failing server both empty the card
     assert LOAD.index("drawLeft();") > LOAD.index("catch (e)")                      # and the card is drawn in every case
 
