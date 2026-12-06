@@ -181,6 +181,7 @@ You need two people (steps 6 and 7). If nobody else is there, teach a second nam
 1. Press **Check everything**, **Run checks**, **Copy report**.
 2. Write what you pressed, and what you expected.
 3. Send me the report and a screenshot. Never the token, the keys or the calendar link.
+4. If a screen says **The server answered, but not in a way I can read.**, the address answered with a web page and not with data. On the free plan this is usually Render still waking up: wait a minute and press the button again. Nothing was deleted. (After a **Clean up**, the card first says what it deleted, and then that it could not look again.) If it stays, copy that line into your report.
 
 ---
 

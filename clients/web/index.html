@@ -6420,6 +6420,11 @@ IRAS.closeDialog = closeDialog;
   const say = (t) => { $("#facePrompt").textContent = t; };
   const hear = (t) => { $("#voicePrompt").textContent = t; };
   const json = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  /* IRAS.api gives back null, and does not fail, when the server says OK with a page that is not JSON (a wrong address, a
+     sign-in page, a proxy that is waking the server up). The two read-only questions below (what "Forget completely" would
+     delete, and what people she forgot before left behind) always get an object back, so anything else cannot be read. */
+  const readable = (a) => !!a && typeof a === "object" && !Array.isArray(a);
+  const UNREADABLE = "The server answered, but not in a way I can read.";
   const STEPS = ["Look straight at the camera.", "Turn a little to the left.", "Turn a little to the right.", "Look straight again.", "Tilt your head a little."];
   const LINES = [
     "Hello IRAS, it is me. Please remember my voice, so you know when I am the one talking.",
@@ -6818,7 +6823,14 @@ IRAS.closeDialog = closeDialog;
     moving = true; ownMsg = ""; drawOwn();
     $("#ownHint").textContent = "Checking what she knows about " + who.name + "…";
     let plan = null;
-    try { plan = await IRAS.api(base + "/forget-preview"); }
+    try {
+      plan = await IRAS.api(base + "/forget-preview");
+      if (!readable(plan)) {   // OK, but not with an object: there is nothing to ask about, and this press changed nothing
+        plan = null;
+        ownMsg = UNREADABLE + " Nothing was deleted.";
+        $("#ownHint").textContent = ownMsg;
+      }
+    }
     catch (e) {
       ownMsg = "Could not check what she knows about " + who.name + ". Nothing was deleted. " + (e.message || "");
       $("#ownHint").textContent = ownMsg;
@@ -6994,7 +7006,11 @@ IRAS.closeDialog = closeDialog;
     if (!left && !leftMsg) $("#leftHint").textContent = "Looking…";
     try {
       left = await IRAS.api("/v1/identity/leftovers");
-      $("#leftHint").textContent = leftMsg;
+      if (readable(left)) $("#leftHint").textContent = leftMsg;
+      else {   // OK, but not with an object: list nothing, and say why. After a clean up something WAS deleted, so that is said first.
+        left = null;
+        $("#leftHint").textContent = leftMsg ? leftMsg + " I could not look again. " + UNREADABLE : UNREADABLE + " Nothing was deleted.";
+      }
     } catch (e) {
       left = null;
       $("#leftHint").textContent = "Could not look for what people she forgot before left behind. " + (e.message || "");
