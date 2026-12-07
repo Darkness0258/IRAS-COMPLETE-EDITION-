@@ -183,6 +183,7 @@ You need two people (steps 6 and 7). If nobody else is there, teach a second nam
 3. Send me the report and a screenshot. Never the token, the keys or the calendar link.
 4. If a screen says **The server answered, but not in a way I can read.**, the address answered with a web page and not with data. On the free plan this is usually Render still waking up: wait a minute and press the button again. Nothing was deleted. (After a **Clean up**, the card first says what it deleted, and then that it could not look again.) If it stays, copy that line into your report.
 5. If a screen says **I cannot tell if anything was deleted. Look at the list.**, the step that deletes got a web page and not data. The list on the screen was loaded again, so look at it: if the person or the numbers are still there, press the button again. If you cannot look either, the screen says **I could not look again.** Wait a minute (Render may be waking up), open the screen again, and look. Copy the line into your report.
+6. If **How she talks to each person** says **I cannot tell if she started over with ...**, the **Start over** step got a web page and not data. Look at the list on that card: a person with a style of their own has **Her own style** and a **Start over** button. If it is still there, press **Start over** again. If the memory buttons say **I cannot tell if the memories were moved.**, open the **Memory** screen, pick that person in its filter, and look at whose each memory is. Press the button again if nothing moved. Copy the line into your report.
 
 ---
 

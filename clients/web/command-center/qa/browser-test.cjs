@@ -506,6 +506,30 @@ async function voiceTurn(page, kit, o = {}) {
     check("answering Yes gives the old memories to Bob", moved2 && bobNow === before.bob + afterShare, "Bob has " + bobNow + ", expected " + (before.bob + afterShare));
     check('memories saved as "shared" stay shared', (await mems("shared")).length === 1);
 
+    /* the Yes, and the step gets a page that is not JSON (update 15): the screen must not say "nothing was shared" or what Bob "now has".
+       The answer is pretended, so nothing really moves. */
+    await page.setRequestInterception(true);
+    let moveMode = "not-json";
+    const aPage = { status: 200, contentType: "text/html; charset=utf-8", body: "<!doctype html><html><body><h1>Please wait, the server is waking up</h1></body></html>" };   // OK, but not JSON
+    page.on("request", (r) => {
+      const u = new URL(r.url()).pathname;
+      if (moveMode === "not-json" && r.method() === "POST" && /\/(claim|share)-memory$/.test(u)) r.respond(aPage);
+      else r.continue();
+    });
+    const bobBefore = (await mems("person:" + bob.person_id)).length;
+    const sharedBefore = (await mems("default")).length;
+    for (const [what, sel] of [["Share", "[data-share='" + bob.person_id + "']"], ["Claim", "[data-claim='" + bob.person_id + "']"]]) {
+      asked = nextDialog(page, true);
+      await page.click(sel);
+      await asked;
+      const unsure = await until(async () => (await innerText(page, "#ownHint")) === "I cannot tell if the memories were moved. Look at the Memory screen.", 8000, 100);
+      check(what + ": when the step gets a page that is not JSON, the screen says nobody can tell if the memories were moved", !!unsure, await innerText(page, "#ownHint"));
+      check(what + ": it does not say that nothing was shared or what Bob now has, and the buttons work again", !/nothing shared|now has|no memories of their own|are shared again/.test(await innerText(page, "#ownHint")) && (await page.$$eval("#ownList button", (b) => b.every((x) => !x.disabled))), await innerText(page, "#ownHint"));
+      check(what + ": a message box says the same", (await toasts(page)).some((t) => t === "I cannot tell if the memories were moved. Look at the Memory screen."), JSON.stringify(await toasts(page)));
+    }
+    check("the real server moved nothing (the answer was pretended)", (await mems("person:" + bob.person_id)).length === bobBefore && (await mems("default")).length === sharedBefore, bobBefore + " / " + sharedBefore);
+    moveMode = "off";   // from here every request simply goes on
+
     await shot(page, "identity-desktop");
     await axeRun(page, "Identity (desktop)");
     await ctx.close();
@@ -566,6 +590,27 @@ async function voiceTurn(page, kit, o = {}) {
     await reopen();
     list = await rows();
     check("Bob's own style has fewer jokes, and Alice's did not follow", /Her own style/.test(of(list, bob.person_id)) && /Jokes (None|Rare)/.test(of(list, bob.person_id)) && /Jokes A little/.test(of(list, alice.person_id)), of(list, bob.person_id) + " | " + of(list, alice.person_id));
+
+    /* Start over, and the step gets a page that is not JSON (update 15): the card must not say "She is back to how she starts out".
+       The answer is pretended, so nothing is really reset and Bob really keeps his own style. */
+    await page.setRequestInterception(true);
+    let styleMode = "reset-not-json";
+    const aPage = { status: 200, contentType: "text/html; charset=utf-8", body: "<!doctype html><html><body><h1>Please wait, the server is waking up</h1></body></html>" };   // OK, but not JSON
+    page.on("request", (r) => {
+      const u = new URL(r.url()).pathname;
+      if (styleMode === "reset-not-json" && r.method() === "POST" && /^\/v1\/personality\/people\/[^/]+\/reset$/.test(u)) r.respond(aPage);
+      else r.continue();
+    });
+    asked = nextDialog(page, true);
+    await page.click("[data-style-reset='" + bob.person_id + "']");
+    await asked;
+    const unsure = await until(async () => (await innerText(page, "#styleHint")) === "I cannot tell if she started over with QA Bob. Look at the list.", 8000, 100);
+    check("when Start over gets a page that is not JSON, the card says nobody can tell if she started over", !!unsure, await innerText(page, "#styleHint"));
+    check("it does not say she is back to how she starts out, on the card or in a message box", !/back to how she starts out with QA Bob/.test(await innerText(page, "#styleHint")) && !(await toasts(page)).some((t) => /back to how she starts out with QA Bob/.test(t)), JSON.stringify(await toasts(page)));
+    check("a message box says the same", (await toasts(page)).some((t) => t === "I cannot tell if she started over with QA Bob. Look at the list."), JSON.stringify(await toasts(page)));
+    list = await rows();
+    check("the card looked again and shows the truth: Bob still has his own style, with the button", /Her own style/.test(of(list, bob.person_id)) && /Jokes (None|Rare)/.test(of(list, bob.person_id)) && !!(await page.$("[data-style-reset='" + bob.person_id + "']")) && !(await page.$eval("[data-style-reset='" + bob.person_id + "']", (b) => b.disabled)), of(list, bob.person_id));
+    styleMode = "off";   // from here every request simply goes on (interception stays on: turning it off while a request is in flight breaks that request)
 
     /* forgetting a person forgets their style, and only theirs */
     const dave = await makePerson("QA Dave");

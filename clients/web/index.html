@@ -6431,6 +6431,10 @@ IRAS.closeDialog = closeDialog;
   const LOOK = " Look at the list.";
   /* The list could not be read again after something was said. "Look at the list" is then no help (there is no list), so it goes. */
   const afterLook = (msg) => (msg ? String(msg).replace(LOOK, "") + " I could not look again. " + UNREADABLE : UNREADABLE);
+  /* Update 15: the same for the two steps that CHANGE something without deleting it: Start over (her style for one person) and the
+     two memory buttons. A web page does not say if it happened, so these say that, and where the truth can be seen. */
+  const cannotStartOver = (name) => "I cannot tell if she started over with " + name + ".";   // + LOOK: the list on that card shows it
+  const CANNOT_MOVE = "I cannot tell if the memories were moved. Look at the Memory screen.";   // the Memory screen says whose each memory is
   const UNREAD = new Error(UNREADABLE);   // thrown inside a load when its answer cannot be read, so its catch can tell it from a real failure
   const STEPS = ["Look straight at the camera.", "Turn a little to the left.", "Turn a little to the right.", "Look straight again.", "Tilt your head a little."];
   const LINES = [
@@ -6772,14 +6776,20 @@ IRAS.closeDialog = closeDialog;
     $("#ownHint").textContent = "Moving…";
     try {
       const r = await IRAS.api("/v1/identity/people/" + encodeURIComponent(id) + "/" + (claim ? "claim-memory" : "share-memory"), { method: "POST" });
-      const m = Number(r && r.memories) || 0, f = Number(r && r.facts) || 0;
-      const done = !m && !f
-        ? (claim ? "There was nothing shared to give to " + who.name + "." : who.name + " had no memories of their own to share.")
-        : claim ? who.name + " now has " + count(m, "memory", "memories") + " and " + count(f, "fact", "facts") + " of their own."
-          : count(m, "memory", "memories") + " and " + count(f, "fact", "facts") + " of " + who.name + " are shared again.";
-      ownMsg = done;
-      $("#ownHint").textContent = done;
-      toast(done, { icon: "check", timeout: 7000 });
+      if (!readable(r)) {   // OK, but not with an object: they may have been moved or not. Do not say "nothing was shared" or "now has".
+        ownMsg = CANNOT_MOVE;
+        $("#ownHint").textContent = ownMsg;
+        toast(ownMsg, { icon: "cloud-off", timeout: 9000 });
+      } else {
+        const m = Number(r.memories) || 0, f = Number(r.facts) || 0;
+        const done = !m && !f
+          ? (claim ? "There was nothing shared to give to " + who.name + "." : who.name + " had no memories of their own to share.")
+          : claim ? who.name + " now has " + count(m, "memory", "memories") + " and " + count(f, "fact", "facts") + " of their own."
+            : count(m, "memory", "memories") + " and " + count(f, "fact", "facts") + " of " + who.name + " are shared again.";
+        ownMsg = done;
+        $("#ownHint").textContent = done;
+        toast(done, { icon: "check", timeout: 7000 });
+      }
     } catch (e) {
       ownMsg = "Could not move the memories. " + (e.message || "");
       $("#ownHint").textContent = ownMsg;
@@ -6915,9 +6925,14 @@ IRAS.closeDialog = closeDialog;
     styleBusy = true; styleMsg = ""; drawStyle();
     $("#styleHint").textContent = "Starting over…";
     try {
-      await IRAS.api("/v1/personality/people/" + encodeURIComponent(id) + "/reset", { method: "POST" });
-      styleMsg = "She is back to how she starts out with " + who.name + ".";
-      toast(styleMsg, { icon: "check", timeout: 7000 });
+      const r = await IRAS.api("/v1/personality/people/" + encodeURIComponent(id) + "/reset", { method: "POST" });
+      if (!readable(r)) {   // OK, but not with an object: it may have been done or not. Do not say "back to how she starts out".
+        styleMsg = cannotStartOver(who.name) + LOOK;
+        toast(styleMsg, { icon: "cloud-off", timeout: 9000 });
+      } else {
+        styleMsg = "She is back to how she starts out with " + who.name + ".";
+        toast(styleMsg, { icon: "check", timeout: 7000 });
+      }
     } catch (e) {
       styleMsg = "Could not start over. " + (e.message || "");
       toast(styleMsg, { icon: "cloud-off", timeout: 7000 });
