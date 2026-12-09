@@ -1071,6 +1071,119 @@ async function voiceTurn(page, kit, o = {}) {
     await ctx.close();
   });
 
+  /* ------------------------------------------------------------------ Identity screen: the camera and microphone buttons, with a server that answers pages that are not JSON (update 16) */
+  await section("Identity screen: face and voice when the server answers pages that are not JSON", async () => {
+    const SAID = "The server answered, but not in a way I can read.";
+    const aPage = { status: 200, contentType: "text/html; charset=utf-8", body: "<!doctype html><html><body><h1>Please wait, the server is waking up</h1></body></html>" };   // OK, but not JSON
+    const asJson = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    const quinn = { person_id: "per_qa_quinn", name: "QA Quinn" };
+    const KEPT = {
+      "/v1/identity/face/enroll": { ok: true, person: quinn, samples: 1, quality: { score: 0.9, width: 200 } },
+      "/v1/identity/voice/enroll": { ok: true, person: quinn, samples: 1, quality: { speech: 6, seconds: 8 } },
+    };
+    const { page, ctx } = await openPage(browser, DESKTOP);
+    await page.setRequestInterception(true);
+    const answer = {};      // path -> "page" (a page that is not JSON) or "kept" (a real yes). Anything else goes on to the real test server.
+    let lists = "real";     // "page": the calls that fill the lists get a page too
+    const sent = [], reads = { people: 0 };
+    const LISTS = ["/v1/identity/status", "/v1/identity/people", "/v1/personality/people", "/v1/identity/leftovers"];
+    page.on("request", (r) => {
+      const u = new URL(r.url()).pathname;
+      if (r.method() === "POST") sent.push(u);
+      if (r.method() === "GET" && u === "/v1/identity/people") reads.people++;
+      if (r.method() === "POST" && answer[u] === "page") r.respond(aPage);
+      else if (r.method() === "POST" && answer[u] === "kept") r.respond(asJson(KEPT[u]));
+      else if (lists === "page" && r.method() === "GET" && LISTS.includes(u)) r.respond(aPage);
+      else r.continue();
+    });
+    const count = (u) => sent.filter((x) => x === u).length;
+    await go(page, "identity");
+    await page.evaluate(() => {   // every sentence put on the two prompts is kept, so "never said Done, not even for a moment" can be checked
+      window.__said = { face: [], voice: [] };
+      for (const [k, id] of [["face", "facePrompt"], ["voice", "voicePrompt"]]) {
+        const el = document.getElementById(id);
+        new MutationObserver(() => window.__said[k].push(el.textContent.trim())).observe(el, { childList: true, characterData: true, subtree: true });
+      }
+    });
+    const saidOn = (k) => page.evaluate((k) => window.__said[k], k);
+    const promptIs = (sel, want, ms) => until(async () => (await innerText(page, sel)) === want, ms, 250);
+    const computer = (list) => list.some((x) => /Cannot read properties|undefined|\[object/.test(x));
+
+    /* F: Who is this? */
+    answer["/v1/identity/face/verify"] = "page";
+    await page.click("#faceCheck");
+    const wantFace = "I cannot tell who this is. " + SAID + " Try again.";
+    const gotFace = await promptIs("#facePrompt", wantFace, 40000);
+    check("Who is this? with a page that is not JSON says it cannot tell, in the same words as the other cards", !!gotFace, await innerText(page, "#facePrompt"));
+    check("...and shows no computer message", !computer(await saidOn("face")), JSON.stringify(await saidOn("face")));
+    check("...and it asked the server once", count("/v1/identity/face/verify") === 1, count("/v1/identity/face/verify"));
+    await page.click("#faceCheck");
+    check("...and the button works again: the second press is sent too", !!(await until(() => count("/v1/identity/face/verify") === 2, 15000, 200)) && !!(await promptIs("#facePrompt", wantFace, 40000)));
+
+    /* F: Who is speaking? */
+    answer["/v1/identity/voice/verify"] = "page";
+    await page.click("#voiceCheck");
+    const wantVoice = "I cannot tell who is speaking. " + SAID + " Try again.";
+    const gotVoice = await promptIs("#voicePrompt", wantVoice, 60000);
+    const voiceSaid = await saidOn("voice");
+    check("Who is speaking? with a page that is not JSON says it cannot tell, and does not stay on Checking…", !!gotVoice && voiceSaid[voiceSaid.length - 1] === wantVoice, JSON.stringify(voiceSaid.slice(-3)));
+    check("...and shows no computer message", !computer(voiceSaid), JSON.stringify(voiceSaid));
+    check("...and it asked the server once", count("/v1/identity/voice/verify") === 1, count("/v1/identity/voice/verify"));
+    await shot(page, "identity-face-voice-not-json-desktop");
+    await axeRun(page, "Identity: face and voice checks with a page that is not JSON (desktop)");
+
+    /* G: Teach her my face, the answers are pages, the lists can be read: "Look at the list" */
+    await page.$eval("#faceName", (e) => { e.value = "QA Quinn"; });
+    answer["/v1/identity/face/enroll"] = "page";
+    const readsBefore = reads.people, fromFace = (await saidOn("face")).length;
+    await page.click("#faceEnroll");
+    const wantKeep = "I cannot tell if she kept your face. Look at the list.";
+    const gotKeep = await promptIs("#facePrompt", wantKeep, 90000);
+    const faceNow = (await saidOn("face")).slice(fromFace);
+    check("Teach her my face, when every answer is a page that is not JSON, says it cannot tell and sends you to the list", !!gotKeep, await innerText(page, "#facePrompt"));
+    check("...it never said Done or \"I only got\", not even for a moment, and no computer message", !faceNow.some((x) => /^Done\.|I know your face|I only got/.test(x)) && !computer(faceNow), JSON.stringify(faceNow.slice(-6)));
+    check("...it said so for every picture while it happened", faceNow.filter((x) => x === "I cannot tell if she kept that picture.").length === 5, JSON.stringify(faceNow));
+    check("...all five pictures were sent", count("/v1/identity/face/enroll") === 5, count("/v1/identity/face/enroll"));
+    check("...and the list was read again, so there is a list to look at", !!(await until(() => reads.people > readsBefore, 15000, 200)) && (await innerText(page, "#faceHint")) !== SAID, await innerText(page, "#faceHint"));
+
+    /* G: Teach her my voice, the answers are pages, and the lists cannot be read either */
+    await page.$eval("#voiceName", (e) => { e.value = "QA Quinn"; });
+    answer["/v1/identity/voice/enroll"] = "page";
+    lists = "page";
+    const fromVoice = (await saidOn("voice")).length;
+    await page.click("#voiceEnroll");
+    const wantBoth = "I cannot tell if she kept your voice. I could not look again. " + SAID;
+    const gotBoth = await promptIs("#voicePrompt", wantBoth, 120000);
+    const voiceNow = (await saidOn("voice")).slice(fromVoice);
+    check("Teach her my voice, with pages for the answers and for the lists, says it cannot tell and that it could not look again", !!gotBoth, await innerText(page, "#voicePrompt"));
+    check("...it said \"Look at the list\" first, and then took it back", voiceNow.includes("I cannot tell if she kept your voice. Look at the list.") && voiceNow[voiceNow.length - 1] === wantBoth, JSON.stringify(voiceNow.slice(-3)));
+    check("...it never said Done or \"I only got\", and no computer message", !voiceNow.some((x) => /^Done\.|I know your voice|I only got/.test(x)) && !computer(voiceNow), JSON.stringify(voiceNow.slice(-6)));
+    check("...no line has a tick, because nobody can tell that she has it", (await page.$$eval('#voiceLines li[data-s="done"]', (e) => e.length)) === 0);
+    check("...all three recordings were sent", count("/v1/identity/voice/enroll") === 3, count("/v1/identity/voice/enroll"));
+    await shot(page, "identity-teach-not-json-desktop");
+    await axeRun(page, "Identity: Teach her my voice with pages that are not JSON (desktop)");
+    /* the long sentences, on a small phone */
+    await page.setViewport({ width: 360, height: 740, deviceScaleFactor: 1, isMobile: false, hasTouch: false });   // not "mobile": switching that makes Chrome reload the page, and the page keeps the people and the words
+    await sleep(400);
+    const fit = await page.evaluate(() => {
+      const box = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right) }; };
+      return { face: box("facePrompt"), voice: box("voicePrompt"), width: window.innerWidth, page: document.documentElement.scrollWidth };
+    });
+    check("on a 360 px phone the long sentences fit inside the screen, and the page does not scroll sideways", fit.face.left >= 0 && fit.face.right <= fit.width + 1 && fit.voice.left >= 0 && fit.voice.right <= fit.width + 1 && fit.page <= fit.width + 1, JSON.stringify(fit));
+    await shot(page, "identity-teach-not-json-phone");
+    await axeRun(page, "Identity: Teach her my voice with pages that are not JSON (360 px phone)");
+    await page.setViewport({ width: DESKTOP.width, height: DESKTOP.height, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
+    lists = "real";
+
+    /* what was good before is still good: a real yes says Done */
+    answer["/v1/identity/face/enroll"] = "kept";
+    const fromDone = (await saidOn("face")).length;
+    await page.click("#faceEnroll");
+    const doneSaid = await promptIs("#facePrompt", "Done. I know your face now, QA Quinn.", 90000);
+    check("a real yes from the server still says Done, and says nothing about not being able to tell", !!doneSaid && !(await saidOn("face")).slice(fromDone).some((x) => /I cannot tell/.test(x)), await innerText(page, "#facePrompt"));
+    await ctx.close();
+  });
+
   /* ------------------------------------------------------------------ Check everything: the two questions about forgetting */
   await section("Check everything: what is left behind and what Forget completely would delete", async () => {
     /* Update 12. Check everything has two lines that only ask: "Left behind" (GET /v1/identity/leftovers) and "Forget completely"

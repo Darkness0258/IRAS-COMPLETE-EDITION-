@@ -6436,6 +6436,21 @@ IRAS.closeDialog = closeDialog;
   const cannotStartOver = (name) => "I cannot tell if she started over with " + name + ".";   // + LOOK: the list on that card shows it
   const CANNOT_MOVE = "I cannot tell if the memories were moved. Look at the Memory screen.";   // the Memory screen says whose each memory is
   const UNREAD = new Error(UNREADABLE);   // thrown inside a load when its answer cannot be read, so its catch can tell it from a real failure
+  /* Update 16: the same for the four buttons that use the camera and the microphone.
+     A CHECK (Who is this? Who is speaking?) changes nothing, so a page that is not JSON only means there is no answer: it says so, and you try again.
+     A TEACH (Teach her my face, Teach her my voice) answers { ok: true, ... } when the server kept it, and every failure is an error. So only that
+     counts as taught. A page that is not JSON is not a "no" either: the server may have kept it. So it says it cannot tell, and the list on that
+     card shows the truth. */
+  const kept = (a) => readable(a) && a.ok === true;
+  const cannotWho = (what) => "I cannot tell " + what + ". " + UNREADABLE + " Try again.";   // a check: there is no list to look at
+  const cannotKeep = (what) => "I cannot tell if she kept your " + what + ".";                // a teach (+ LOOK: the list on that card shows it)
+  const notKept = (what) => Object.assign(new Error("I cannot tell if she kept that " + what + "."), { unsure: true });   // thrown inside a teach, so its catch can count it
+  /* A teach that could not be confirmed said "Look at the list", and the lists are read again (as after every teach). If they cannot be read
+     either, there is no list to look at, so the sentence says that instead. Only if nothing newer was said on that card meanwhile. */
+  async function lookAgain(said, now, put) {
+    const why = await refresh();   // "" when the lists were read, else the sentence that tells why not
+    if (said && why && now() === said) put(said.replace(LOOK, "") + " I could not look again. " + why);
+  }
   const STEPS = ["Look straight at the camera.", "Turn a little to the left.", "Turn a little to the right.", "Look straight again.", "Tilt your head a little."];
   const LINES = [
     "Hello IRAS, it is me. Please remember my voice, so you know when I am the one talking.",
@@ -6493,20 +6508,25 @@ IRAS.closeDialog = closeDialog;
     if (!name) { say("Write your name first."); $("#faceName").focus(); return; }
     if (busy) return;
     busy = true;
+    let said = "";   // the sentence that sends you to the list, if there was one
     try {
       if (!(await startCam())) return;
-      let good = 0;
+      let good = 0, unsure = 0;
       for (let i = 0; i < STEPS.length; i++) {
         say(STEPS[i] + " (" + (i + 1) + " of " + STEPS.length + ")");
         await sleep(1500);
-        try { await IRAS.api("/v1/identity/face/enroll", json({ name, image: snap() })); good++; }
-        catch (e) { say(e.message); await sleep(1500); }
+        try {
+          const r = await IRAS.api("/v1/identity/face/enroll", json({ name, image: snap() }));
+          if (!kept(r)) throw notKept("picture");   // OK, but not a yes: only a picture the server says it kept counts
+          good++;
+        } catch (e) { if (e && e.unsure) unsure++; say(e.message); await sleep(1500); }
       }
       if (good >= 3) {
         say("Done. I know your face now, " + name + ".");
         if (IRAS.voice) IRAS.voice.speak("Okay " + name + ". I will remember you.");
-      } else say("I only got " + good + " good pictures. Try again in better light.");
-    } finally { busy = false; refresh(); }
+      } else if (unsure) say(said = cannotKeep("face") + LOOK);   // she may have kept some of them: not "I only got", and not "Done"
+      else say("I only got " + good + " good pictures. Try again in better light.");
+    } finally { busy = false; lookAgain(said, () => $("#facePrompt").textContent, say); }
   }
 
   async function check() {
@@ -6518,6 +6538,7 @@ IRAS.closeDialog = closeDialog;
       const frames = [];
       for (let i = 0; i < 5; i++) { await sleep(500); frames.push(snap()); }
       const r = await IRAS.api("/v1/identity/face/verify", json({ image: frames[2], frames }));
+      if (!readable(r)) { say(cannotWho("who this is")); return; }   // OK, but not with an object: not "Cannot read properties of null", and no guess
       const live = r.liveness && r.liveness.checked ? (r.liveness.passed ? " I saw you turn your head." : " I did not see you turn your head, so I cannot rule out a photo.") : "";
       if (!r.faces) say("I cannot see a face.");
       else if (r.match) {
@@ -6682,9 +6703,10 @@ IRAS.closeDialog = closeDialog;
     if (busy) return;
     busy = true;
     const state = LINES.map(() => "");
+    let said = "";   // the sentence that sends you to the list, if there was one
     try {
       if (!(await openEar())) return;
-      let good = 0;
+      let good = 0, unsure = 0;
       for (let i = 0; i < LINES.length; i++) {
         state[i] = "now"; drawLines(state);
         hear("Line " + (i + 1) + " of " + LINES.length + ": say it out loud. Keep talking until the time ends.");
@@ -6692,11 +6714,13 @@ IRAS.closeDialog = closeDialog;
           const clip = await recordClip(CLIP_MS);
           if (clip.peak < QUIET) throw new Error(NO_SOUND);
           hear("Checking…");
-          await IRAS.api("/v1/identity/voice/enroll", json({ name, audio: await pack(clip) }));
+          const r = await IRAS.api("/v1/identity/voice/enroll", json({ name, audio: await pack(clip) }));
+          if (!kept(r)) throw notKept("recording");   // OK, but not a yes: only a recording the server says it kept counts, and gets its tick
           good++; state[i] = "done";
         } catch (e) {
           state[i] = "";
           if (e && e.stopped) return;  // you left this screen
+          if (e && e.unsure) unsure++;
           failed(e);
           drawLines(state);
           await sleep(2500);
@@ -6707,8 +6731,9 @@ IRAS.closeDialog = closeDialog;
       if (good >= 2) {
         hear("Done. I know your voice now, " + name + ".");
         if (IRAS.voice) IRAS.voice.speak("Okay " + name + ". I will remember your voice.");
-      } else hear("I only got " + good + " good recording" + (good === 1 ? "" : "s") + ". Try again in a quiet place, close to the microphone.");
-    } finally { closeEar(); busy = false; refresh(); }
+      } else if (unsure) hear(said = cannotKeep("voice") + LOOK);   // she may have kept some of them: not "I only got", and not "Done"
+      else hear("I only got " + good + " good recording" + (good === 1 ? "" : "s") + ". Try again in a quiet place, close to the microphone.");
+    } finally { closeEar(); busy = false; lookAgain(said, () => $("#voicePrompt").textContent, hear); }
   }
 
   async function checkVoice() {
@@ -6728,6 +6753,7 @@ IRAS.closeDialog = closeDialog;
         if (!(e && e.stopped)) failed(e);
         return;
       }
+      if (!readable(r)) { hear(cannotWho("who is speaking")); return; }   // OK, but not with an object: not a prompt that stays on "Checking…"
       if (!r.heard) hear(r.message);
       else if (r.match) {
         if (IRAS.who) IRAS.who.set(r.match, "voice", r.match.score);
@@ -6960,6 +6986,7 @@ IRAS.closeDialog = closeDialog;
       $("#faceList").innerHTML = withFace.map((x) => row(x, x.faces, "picture", "data-forget")).join("");
       $("#voiceList").innerHTML = withVoice.map((x) => row(x, x.voices, "recording", "data-forget-voice")).join("");
       if (!styleBusy) loadStyle();
+      return "";
     } catch (e) {
       const unread = e === UNREAD, m = unread ? UNREADABLE : (e.message || "Cannot reach your server.");
       $("#faceHint").textContent = m;
@@ -6969,6 +6996,7 @@ IRAS.closeDialog = closeDialog;
       styles = null; drawStyle();
       $("#styleHint").textContent = unread && styleMsg ? afterLook(styleMsg) : m;
       if (!unread) { left = null; drawLeft(); $("#leftHint").textContent = m; }   // an unreadable answer: the Clean up card looked for itself and says it itself
+      return m;   // update 16: a teach that could not be confirmed says "I could not look again" with this
     }
   }
 
