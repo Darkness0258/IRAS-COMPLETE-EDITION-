@@ -1760,6 +1760,11 @@ body[data-ready]:not(.intro-done) .rail, body[data-ready]:not(.intro-done) .topb
 @media (max-width: 640px) {
   .pc-facts { grid-template-columns: minmax(0, 1fr); }
   .pc-row .field { min-width: 0; width: 100%; }
+  /* the sentence about which PC is online (it can be long) gets the whole row under the title, not a column of a few words between the icon and the buttons */
+  .pc-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px 12px; }
+  .pc-head .grow { display: contents; }
+  .pc-head h2 { grid-column: 2; grid-row: 1; }
+  .pc-head p { grid-column: 1 / -1; grid-row: 2; }
 }
 
 /* ==========================================================================
@@ -7319,6 +7324,8 @@ IRAS.closeDialog = closeDialog;
    - The session token stays in this window (sessionStorage), under the key the old page uses.
    - Master Control can only be turned on at the PC. Nothing here can do it.
    - Nothing from your PC stays on screen after you leave this screen or end the session.
+   - An answer from the server that is not a clear yes (a page that is not JSON) is said out loud. A session is kept only when its id,
+     its key and its level can be read, and one the window already holds is never thrown away because of an answer it cannot read.
    ========================================================================== */
 "use strict";
 
@@ -7357,6 +7364,20 @@ IRAS.closeDialog = closeDialog;
     return rem < 60 ? "under 1 min left" : Math.ceil(rem / 60) + " min left";
   };
   const log = (title, detail) => { try { audit.add({ kind: "system", status: "done", title, detail, tags: ["remote", "pc"] }); } catch (e) { /* the log is a bonus */ } };
+
+  /* IRAS.api gives back null, and does not fail, when the server says OK with a page that is not JSON (a wrong address, a sign-in page,
+     a proxy that is waking the server up). So every answer is looked at before anything is read from it. */
+  const readable = (a) => !!a && typeof a === "object" && !Array.isArray(a);
+  const yes = (a) => readable(a) && a.ok === true;     // the server says ok: true to everything it did, and every failure is an error
+  /* a session this window can hold: the id and the key, and a level that this page knows how to show */
+  const usable = (s) => readable(s) && typeof s.session_id === "string" && !!s.session_id && typeof s.session_token === "string" && !!s.session_token && Object.prototype.hasOwnProperty.call(MODES, s.mode);
+  const UNREADABLE = "The server answered, but not in a way I can read.";
+  const WHICH_PC = "I cannot tell which PC is online. " + UNREADABLE + " Try again.";
+  const notStarted = (ttl) => "I cannot tell if a session started. " + UNREADABLE + " This window did not get one. If the server did start one, it ends by itself in at most " + span(ttl) + ". Try again.";
+  const NOT_ENDED = "The session is gone from this window, but I cannot tell if the server ended it. " + UNREADABLE + " It ends by itself when its time is up.";
+  const WHAT_HAPPENED = "I cannot tell what happened on the PC. " + UNREADABLE;
+  const CAREFUL = " If it changes something, look at the PC before you run it again.";
+  const unsure = (m) => Object.assign(new Error(m), { unsure: true });
 
   /* ---------- the session ---------- */
   function readSession() {
@@ -7416,8 +7437,8 @@ IRAS.closeDialog = closeDialog;
   /* ---------- finding the PC and the server's limit ---------- */
   async function findDevice() {
     const r = await IRAS.api("/v1/devices");
-    const all = (r && r.devices) || [];
-    const online = all.filter((d) => d.online);
+    if (!readable(r) || !Array.isArray(r.devices)) throw new Error(WHICH_PC);   // a page is not the same as "no PC is online"
+    const online = r.devices.filter((d) => readable(d) && d.online);
     device = online.find((d) => /windows/i.test(String(d.platform || ""))) || online[0] || null;
     renderDevice();
     return device;
@@ -7473,6 +7494,7 @@ IRAS.closeDialog = closeDialog;
       if (!yes) return null;
     }
     const s = await IRAS.api("/v1/remote/sessions", json({ device_id: device.device_id, mode, ttl_seconds: ttl, scopes }));
+    if (!usable(s)) throw new Error(notStarted(ttl));   // nothing is kept, and a session this window already holds stays as it was
     keepSession(s);
     tickOn();
     render();
@@ -7488,14 +7510,21 @@ IRAS.closeDialog = closeDialog;
     stopAuto();
     clearPrivate();
     render();
+    let sure = true;            // false: the server did not say that it ended the session
     try {
-      await IRAS.api("/v1/remote/sessions/" + encodeURIComponent(s.session_id), { method: "DELETE" });
-      if (!quiet) toast("Session ended.", { icon: "shield-check" });
+      const r = await IRAS.api("/v1/remote/sessions/" + encodeURIComponent(s.session_id), { method: "DELETE" });
+      if (yes(r)) {
+        if (!quiet) toast("Session ended.", { icon: "shield-check" });
+      } else {                  // OK from the server, but not a yes: it may or may not have ended the session
+        sure = false;
+        toast(NOT_ENDED, { icon: "triangle-alert", timeout: 8000 });
+      }
     } catch (e) {
+      sure = false;
       toast("The session is gone from this window, but the server could not confirm it. It ends by itself when its time is up.", { icon: "triangle-alert", timeout: 8000 });
     }
-    announce("Session ended.");
-    log("Ended a " + (MODES[s.mode] ? MODES[s.mode].name : "remote") + " session" + (isMaster(s) ? " (Master)" : ""), s.device_name || "");
+    announce(sure ? "Session ended." : "Session ended in this window. The server did not confirm it.");
+    log("Ended a " + (MODES[s.mode] ? MODES[s.mode].name : "remote") + " session" + (isMaster(s) ? " (Master)" : "") + (sure ? "" : ", but the server did not confirm it"), s.device_name || "");
   }
 
   /* ---------- one action on the PC ---------- */
@@ -7518,7 +7547,8 @@ IRAS.closeDialog = closeDialog;
         if (r.status === 401) { keepSession(null); stopAuto(); render(); }  // the session ended on the server
         throw new Error(plain((j && typeof j.detail === "string" && j.detail) || "The server answered " + r.status + "."));
       }
-      return (j && j.result) || {};
+      if (!yes(j)) throw unsure(WHAT_HAPPENED);   // OK from the server, but not a yes: nobody can say what the PC did
+      return j.result || {};
     } catch (e) {
       if (e && e.name === "AbortError") throw new Error("The PC took too long to answer.");
       throw e;
@@ -7643,7 +7673,13 @@ IRAS.closeDialog = closeDialog;
       if (!yes) { $("#directOut").textContent = "Cancelled. Nothing was sent."; return; }
     }
     $("#directOut").textContent = "Running…";
-    const result = await invokeRemoteAction(action, args, 60);
+    let result;
+    try {
+      result = await invokeRemoteAction(action, args, 60);
+    } catch (e) {   // an answer that cannot be read: if the action may change something, the PC is where to look before running it again
+      if (e && e.unsure && !(need && need.level === "READ" && !need.varies)) throw new Error(e.message + CAREFUL);
+      throw e;
+    }
     $("#directOut").textContent = show(result);
     log("Ran the PC action " + action, "Direct action");
   }

@@ -64,4 +64,9 @@
 @media (max-width: 640px) {
   .pc-facts { grid-template-columns: minmax(0, 1fr); }
   .pc-row .field { min-width: 0; width: 100%; }
+  /* the sentence about which PC is online (it can be long) gets the whole row under the title, not a column of a few words between the icon and the buttons */
+  .pc-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px 12px; }
+  .pc-head .grow { display: contents; }
+  .pc-head h2 { grid-column: 2; grid-row: 1; }
+  .pc-head p { grid-column: 1 / -1; grid-row: 2; }
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 /* ==========================================================================
-   Browser test: each person's own memory, calendar and reminders, how she talks to each person, forgetting a person completely, and cleaning up what people forgotten before left behind.
+   Browser test: each person's own memory, calendar and reminders, how she talks to each person, forgetting a person completely, and cleaning up what people forgotten before left behind, and the PC screen when the server answers pages that are not JSON.
 
    It opens the real page in a real Chrome (puppeteer-core with @sparticuz/chromium),
    against the test server in qa/test_server.py, and checks the Memory, Identity and
@@ -1181,6 +1181,190 @@ async function voiceTurn(page, kit, o = {}) {
     await page.click("#faceEnroll");
     const doneSaid = await promptIs("#facePrompt", "Done. I know your face now, QA Quinn.", 90000);
     check("a real yes from the server still says Done, and says nothing about not being able to tell", !!doneSaid && !(await saidOn("face")).slice(fromDone).some((x) => /I cannot tell/.test(x)), await innerText(page, "#facePrompt"));
+    await ctx.close();
+  });
+
+  /* ------------------------------------------------------------------ Your PC screen: start, end and an action, when the answer is a page */
+  await section("Your PC screen: pages that are not JSON", async () => {
+    /* Update 17. IRAS.api gives back null for a page that is not JSON. "Start session" read s.mode of that null and showed the computer's
+       message "Cannot read properties of null (reading 'mode')", after throwing away the session the window held. The real test server makes
+       the real sessions (so the real answer is checked: its id, its key and its level). The pages are put in by the test, one place at a
+       time. The PC is a pretend one: it is paired (and online for 65 seconds after that), and the answers of its actions are made by the test. */
+    const SAID = "The server answered, but not in a way I can read.";
+    const WHICH_PC = "I cannot tell which PC is online. " + SAID + " Try again.";
+    const WHAT = "I cannot tell what happened on the PC. " + SAID;
+    const CAREFUL = " If it changes something, look at the PC before you run it again.";
+    const NOT_ENDED = "The session is gone from this window, but I cannot tell if the server ended it. " + SAID + " It ends by itself when its time is up.";
+    const notStarted = (span) => "I cannot tell if a session started. " + SAID + " This window did not get one. If the server did start one, it ends by itself in at most " + span + ". Try again.";
+    const aPage = { status: 200, contentType: "text/html; charset=utf-8", body: "<!doctype html><html><body><h1>Please wait, the server is waking up</h1></body></html>" };   // OK, but not JSON
+    const asJson = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    const PICTURE = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";   // a picture of one dot
+    const pair = () => api("POST", "/v1/devices/pair", { device_id: "qa-pc-00000001", display_name: "QA PC", platform: "windows", capabilities: ["screen_preview"], app_version: "qa", remote_protocol: 1 });
+    const openSessions = async () => ((await api("GET", "/v1/remote/sessions")).sessions || []).filter((s) => !s.revoked_at && !s.expired).map((s) => s.session_id);
+    const endAll = async () => { for (const id of await openSessions()) { try { await api("DELETE", "/v1/remote/sessions/" + id); } catch (e) { /* best effort */ } } };
+    await pair();
+    const { page, ctx } = await openPage(browser, DESKTOP);
+    await page.setRequestInterception(true);
+    const answer = {};     // "METHOD /path" -> "page" (OK, but not JSON) or a function that makes the JSON. Anything else goes on to the real test server.
+    const sent = [];
+    page.on("request", (r) => {
+      const u = new URL(r.url()).pathname, key = r.method() + " " + u;
+      if (u === "/v1/devices" || u.startsWith("/v1/remote/")) sent.push(key);
+      const a = answer[key] || (u.startsWith("/v1/remote/sessions/") ? answer[r.method() + " /v1/remote/sessions/*"] : undefined);
+      if (a === "page") r.respond(aPage);
+      else if (typeof a === "function") r.respond(asJson(a(r)));
+      else r.continue();
+    });
+    const count = (key) => sent.filter((x) => x === key).length;
+    const ended = () => sent.filter((x) => x.startsWith("DELETE /v1/remote/sessions/")).length;
+    await go(page, "pc");
+    await page.evaluate(() => {   // every sentence put on the five lines is kept, so "never said that, not even for a moment" can be checked
+      window.__saidPc = { hint: [], device: [], screen: [], direct: [], master: [] };
+      for (const [k, id] of [["hint", "pcHint"], ["device", "pcDevice"], ["screen", "screenInfo"], ["direct", "directOut"], ["master", "masterOut"]]) {
+        const el = document.getElementById(id);
+        new MutationObserver(() => window.__saidPc[k].push(el.textContent.trim())).observe(el, { childList: true, characterData: true, subtree: true });
+      }
+    });
+    const saidOn = (k) => page.evaluate((k) => window.__saidPc[k].slice(), k);
+    const lineIs = (sel, want, ms = 20000) => until(async () => (await innerText(page, sel)) === want, ms, 150);
+    const badgeIs = (re) => until(async () => re.test(await innerText(page, "#pcBadge")), 20000, 150);
+    const stored = () => page.evaluate(() => { try { return JSON.parse(sessionStorage.getItem("iras-remote-session") || "null"); } catch (e) { return null; } });
+    const okQuestion = async () => { await page.waitForSelector("#pcAskDlg[open]", { timeout: 10000 }); await page.click("#pcAskOk"); };
+    const startNow = async () => { await pair(); await page.click("#pcStart"); await okQuestion(); };   // press Start session and say yes to the question
+    const typeAction = (name) => page.$eval("#directAction", (e, n) => { e.value = n; e.dispatchEvent(new Event("input", { bubbles: true })); }, name);
+    const computer = (list) => list.some((x) => /Cannot read properties|undefined|\[object/.test(x));
+
+    /* which PC is online */
+    check("the screen finds the pretend PC, with the real server", !!(await lineIs("#pcDevice", "QA PC is online.")), await innerText(page, "#pcDevice"));
+    answer["GET /v1/devices"] = "page";
+    const fromDevice = (await saidOn("device")).length;
+    await page.click("#pcRescan");
+    check("Look for my PC again, when the list is a page that is not JSON, says it cannot tell which PC is online", !!(await lineIs("#pcDevice", WHICH_PC)), await innerText(page, "#pcDevice"));
+    const deviceNow = (await saidOn("device")).slice(fromDevice);
+    check("...it never said \"No paired PC is online\", not even for a moment, and no computer message", !deviceNow.some((x) => /No paired/.test(x)) && !computer(deviceNow), JSON.stringify(deviceNow));
+    delete answer["GET /v1/devices"];
+    await pair();
+    await page.click("#pcRescan");
+    check("...and when the list can be read again it says the PC is online", !!(await lineIs("#pcDevice", "QA PC is online.")), await innerText(page, "#pcDevice"));
+
+    /* a start the server can answer: the real answer has to pass the page's own look at it */
+    await startNow();
+    check("Start session with the real server still works, and the badge shows the session", !!(await badgeIs(/^Look only · \d+ min left$/)), await innerText(page, "#pcBadge"));
+    const held = await stored();
+    check("...the window holds what the server made: its id, its key and its level", !!held && typeof held.session_id === "string" && !!held.session_token && held.mode === "read_only", JSON.stringify(held && Object.keys(held)));
+    check("...the server lists that session as open", !!held && (await openSessions()).includes(held.session_id));
+    check("...Start session is hidden and End session is shown", (await page.$eval("#pcStart", (e) => e.hidden)) === true && (await page.$eval("#pcEnd", (e) => e.hidden)) === false);
+
+    /* the picture */
+    answer["POST /v1/remote/invoke"] = "page";
+    await page.click("#screenButton");
+    check("Show my screen, when the PC's answer is a page that is not JSON, says it cannot tell what happened", !!(await lineIs("#screenInfo", WHAT)), await innerText(page, "#screenInfo"));
+    const screenNow = await saidOn("screen");
+    check("...it never said \"The PC sent no picture.\", no computer message, and no picture is shown", !screenNow.some((x) => /sent no picture/.test(x)) && !computer(screenNow) && (await page.$eval("#screenImg", (e) => e.hidden)) === true, JSON.stringify(screenNow));
+    answer["POST /v1/remote/invoke"] = () => ({ ok: true, result: { base64: PICTURE, mime: "image/png", source_width: 1920, source_height: 1080 } });
+    await page.click("#screenButton");
+    check("...and an answer that can be read shows the picture, as before", !!(await until(() => page.$eval("#screenImg", (e) => !e.hidden && e.src.startsWith("data:image/png;base64,")), 15000, 150)) && /^Updated /.test(await innerText(page, "#screenInfo")), await innerText(page, "#screenInfo"));
+
+    /* an action that only looks */
+    answer["POST /v1/remote/invoke"] = "page";
+    await typeAction("system_info");
+    await page.click("#runDirect");
+    check("Run, for an action that only looks, with a page for the answer, says it cannot tell what happened", !!(await lineIs("#directOut", "Error: " + WHAT)), await innerText(page, "#directOut"));
+    const directNow = await saidOn("direct");
+    check("...it never printed an empty answer, and no computer message", !directNow.some((x) => x === "{}") && !computer(directNow), JSON.stringify(directNow));
+
+    /* End session with the real server, then a Control session for an action that may change something */
+    delete answer["POST /v1/remote/invoke"];
+    await page.click("#pcEnd");
+    check("End session with the real server still says Session ended., and the server really ended it", !!(await until(async () => (await toasts(page)).includes("Session ended."), 10000, 150)) && !(await openSessions()).includes(held.session_id));
+    await page.click('#pcModes input[value="control"]');
+    await startNow();
+    check("a Control session starts with the real server", !!(await badgeIs(/^Control · \d+ min left$/)), await innerText(page, "#pcBadge"));
+    answer["POST /v1/remote/invoke"] = "page";
+    await typeAction("open_app");
+    await page.click("#runDirect");
+    check("Run, for an action that may change something, with a page for the answer, says to look at the PC before running it again", !!(await lineIs("#directOut", "Error: " + WHAT + CAREFUL)), await innerText(page, "#directOut"));
+    delete answer["POST /v1/remote/invoke"];
+
+    /* End session, when the answer is a page: the server never got it, and the page says it cannot tell */
+    const controlId = (await stored()).session_id;
+    answer["DELETE /v1/remote/sessions/*"] = "page";
+    const toastsBefore = (await toasts(page)).length;
+    await page.click("#pcEnd");
+    check("End session, when the answer is a page that is not JSON, says the session is gone from this window and that it cannot tell if the server ended it", !!(await until(async () => (await toasts(page)).includes(NOT_ENDED), 10000, 150)), JSON.stringify((await toasts(page)).slice(toastsBefore)));
+    check("...it never said \"Session ended.\"", !(await toasts(page)).slice(toastsBefore).includes("Session ended."), JSON.stringify((await toasts(page)).slice(toastsBefore)));
+    check("...the window let go of the session, as before", (await stored()) === null && (await innerText(page, "#pcBadge")) === "No session");
+    check("...and it was right to say it cannot tell: the server still has the session open, because the page never reached it", (await openSessions()).includes(controlId));
+    delete answer["DELETE /v1/remote/sessions/*"];
+    await endAll();
+
+    /* Start session, when the answer is a page */
+    answer["POST /v1/remote/sessions"] = "page";
+    await page.click('#pcModes input[value="read_only"]');
+    const openBefore = (await openSessions()).length, postsBefore = count("POST /v1/remote/sessions");
+    await startNow();
+    check("Start session, when the answer is a page that is not JSON, says it cannot tell if a session started", !!(await lineIs("#pcHint", notStarted("30 minutes"))), await innerText(page, "#pcHint"));
+    const hintNow = await saidOn("hint");
+    check("...and shows no computer message, not even for a moment", !computer(hintNow), JSON.stringify(hintNow));
+    check("...the window holds no session, and shows Start session again", (await stored()) === null && (await innerText(page, "#pcBadge")) === "No session" && (await page.$eval("#pcStart", (e) => !e.hidden)));
+    check("...and the server really has no new session, because the page never reached it", (await openSessions()).length === openBefore);
+    await startNow();
+    check("...the button works again: the second press is sent too, and says the same", !!(await until(() => count("POST /v1/remote/sessions") === postsBefore + 2, 10000, 150)) && !!(await lineIs("#pcHint", notStarted("30 minutes"))));
+
+    /* a session the window already holds is not thrown away by a start that cannot be read (Attach Master Session starts a new one) */
+    delete answer["POST /v1/remote/sessions"];
+    await startNow();
+    check("a Look only session starts again, with the real server", !!(await badgeIs(/^Look only · \d+ min left$/)), await innerText(page, "#pcBadge"));
+    const old = await stored();
+    answer["GET /v1/remote/policy"] = () => ({ cap: "CRITICAL", modes: { read_only: true, control: true, full: true }, actions: [] });   // the test server's own limit is Control, and a Master session is Full
+    answer["POST /v1/remote/invoke"] = (r) => ({ ok: true, result: JSON.parse(r.postData()).action === "system_info" ? { user: "qa" } : { text: JSON.stringify({ enabled: true, persistent: true, allow_shell: false, allow_power: false, autonomous: false }) } });
+    await go(page, "home");
+    await go(page, "pc");   // coming back asks for the server's limit again
+    answer["POST /v1/remote/sessions"] = "page";
+    const endedBefore = ended();
+    await page.click("#masterEnable");
+    await okQuestion();
+    check("Attach Master Session, when the new session's answer is a page, says it cannot tell if a session started", !!(await lineIs("#masterOut", "Master error: " + notStarted("30 minutes"))), await innerText(page, "#masterOut"));
+    const still = await stored();
+    check("...the session the window already held is still held (it is not forgotten, so it can still be ended)", !!still && !!old && still.session_id === old.session_id && /^Look only/.test(await innerText(page, "#pcBadge")) && (await page.$eval("#pcEnd", (e) => !e.hidden)), JSON.stringify(still && still.session_id));
+    check("...and nothing was ended on the server", ended() === endedBefore && !!old && (await openSessions()).includes(old.session_id));
+    delete answer["POST /v1/remote/sessions"]; delete answer["POST /v1/remote/invoke"]; delete answer["GET /v1/remote/policy"];
+    await page.click("#pcEnd");
+    check("...and it can still be ended, with the real server", !!(await badgeIs(/^No session$/)) && !!old && !(await openSessions()).includes(old.session_id));
+
+    /* every long sentence at once, on a small phone */
+    await pair();
+    await go(page, "home");
+    await go(page, "pc");   // the page was given a made-up limit above, and keeps it until it asks again
+    answer["POST /v1/remote/sessions"] = "page";
+    const invokesBefore = count("POST /v1/remote/invoke");
+    await page.click("#pcStart"); await okQuestion();
+    await lineIs("#pcHint", notStarted("30 minutes"));
+    await page.click("#screenButton"); await okQuestion();
+    const screenSaid = await lineIs("#screenInfo", notStarted("30 minutes"));
+    await typeAction("open_app");
+    await page.click("#runDirect"); await okQuestion();
+    const directSaid = await lineIs("#directOut", "Error: " + notStarted("30 minutes"));
+    await page.click("#masterRefresh");
+    const masterSaid = await lineIs("#masterOut", "Master status error: " + notStarted("5 minutes"));
+    answer["GET /v1/devices"] = "page";
+    await page.click("#pcRescan");
+    const deviceSaid = await lineIs("#pcDevice", WHICH_PC);
+    check("the buttons that start a session for you (Show my screen, Run, Check the PC) say the same words, and nothing was sent to the PC", !!screenSaid && !!directSaid && !!masterSaid && count("POST /v1/remote/invoke") === invokesBefore && !(await saidOn("screen")).some((x) => /Cannot read properties|undefined/.test(x)));
+    await shot(page, "pc-not-json-desktop");
+    await axeRun(page, "Your PC: the sentences for pages that are not JSON (desktop)");
+    await page.setViewport({ width: 360, height: 740, deviceScaleFactor: 1, isMobile: false, hasTouch: false });   // not "mobile": switching that makes Chrome reload the page
+    await sleep(400);
+    const fit = await page.evaluate(() => {
+      const box = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { id, left: Math.round(r.left), right: Math.round(r.right) }; };
+      return { boxes: ["pcHint", "screenInfo", "directOut", "masterOut", "pcDevice"].map(box), width: window.innerWidth, page: document.documentElement.scrollWidth };
+    });
+    check("on a 360 px phone the long sentences fit inside the screen, and the page does not scroll sideways", fit.boxes.every((b) => b.left >= 0 && b.right <= fit.width + 1) && fit.page <= fit.width + 1, JSON.stringify(fit));
+    await shot(page, "pc-not-json-phone");
+    await axeRun(page, "Your PC: the sentences for pages that are not JSON (360 px phone)");
+    await page.setViewport({ width: DESKTOP.width, height: DESKTOP.height, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
+    for (const k of Object.keys(answer)) delete answer[k];
+    await endAll();
     await ctx.close();
   });
 
