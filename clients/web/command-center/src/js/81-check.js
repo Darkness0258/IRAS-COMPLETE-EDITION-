@@ -51,6 +51,15 @@
   const TOO_OLD = "Push the new version to GitHub and let Render redeploy. Then check again.";
   const NOBODY = "Skipped: nobody is on her list yet, so there is nothing to ask about. Teach her a face or a voice in Identity, then check again.";
 
+  /* A server that says OK but answers a page, not data (a wrong address, a sign-in page, a proxy that is waking the server up).
+     IRAS.api gives back null for that and does not fail, so a line has to look at its answer before it reads anything from it.
+     If it cannot read the answer, it says what is true: it cannot tell, and the line is a Problem. */
+  const readable = (a) => !!a && typeof a === "object" && !Array.isArray(a);
+  const UNREADABLE = "The server answered, but not in a way I can read.";
+  const LOOK_AGAIN = "Look at the Render logs, then check again.";
+  const WHICH_PC = "I cannot tell which PC is online. " + UNREADABLE;
+  const CALENDAR_UNREADABLE = "I cannot tell if your calendar works. " + UNREADABLE;
+
   /* what a failed call usually means, in words you can act on */
   function tokenFix(message) {
     if (/refused|invalid iras access/i.test(message)) return "Copy the value of IRAS_API_TOKEN from Render (Environment) into Access token above, then press Test connection.";
@@ -136,7 +145,7 @@
         if (oldServer(e)) return warn("The server cannot say yet what people she forgot before left behind.", TOO_OLD);
         throw e;
       }
-      if (!p || typeof p !== "object") return fail("The server answered, but not in a way I can read.", "Look at the Render logs, then check again.");
+      if (!p || typeof p !== "object") return fail(UNREADABLE, LOOK_AGAIN);
       if (p.nothing) return ok("Nothing is left behind. Everything private she keeps belongs to someone on her list.");
       const n = (k) => Number(p[k]) || 0, people = n("people"), things = [];
       if (n("memories")) things.push(count(n("memories"), "memory", "memories"));
@@ -166,7 +175,7 @@
           return fail("The server could not say what Forget completely would delete for a person on her list. " + said(e).slice(0, 160),
             "Look at the Render logs. Until this works, the button Forget completely cannot ask its question, so it deletes nothing.");
         }
-        if (!plan || typeof plan !== "object") return fail("The server answered, but not in a way I can read.", "Look at the Render logs, then check again.");
+        if (!plan || typeof plan !== "object") return fail(UNREADABLE, LOOK_AGAIN);
         answered += 1;
         const n = (k) => Number(plan[k]) || 0;
         sum.faces += n("faces"); sum.voices += n("voices"); sum.memories += n("memories"); sum.facts += n("facts");
@@ -189,11 +198,13 @@
 
     { id: "calendar", name: "Calendar", needsToken: true, run: async () => {
       const s = await IRAS.api("/v1/calendar/status");
+      if (!readable(s)) return fail(CALENDAR_UNREADABLE, LOOK_AGAIN);
       if (!s.available) return fail("Not available. " + (s.reason || ""), "Look at the Render build log and the server logs.");
       const feeds = s.feeds || [];
       if (!feeds.length) return warn("No calendar is linked yet.", "Open Agents, then Calendar, and paste your private iCal link.");
       const bad = feeds.find((f) => f.last_error);
       const e = await IRAS.api("/v1/calendar/events?days=7");
+      if (!readable(e)) return fail(CALENDAR_UNREADABLE, LOOK_AGAIN);
       const problems = e.problems || [];
       if (problems.length) return warn("Could not read your calendar: " + String(problems[0].message || problems[0]).slice(0, 160), "Use the private iCal address from your calendar's settings, not the page link. Then add it again.");
       if (bad) return warn("The last sync of " + (bad.name || "a calendar") + " failed: " + String(bad.last_error).slice(0, 140), "Press sync in Agents, Calendar. If it keeps failing, add the link again.");
@@ -222,9 +233,10 @@
 
     { id: "pc", name: "Your PC", needsToken: true, run: async () => {
       const r = await IRAS.api("/v1/devices");
-      const online = ((r && r.devices) || []).filter((d) => d.online);
+      if (!readable(r) || !Array.isArray(r.devices)) return fail(WHICH_PC, LOOK_AGAIN);
+      const online = r.devices.filter((d) => d && d.online);
       let limit = "";
-      try { const p = await IRAS.api("/v1/remote/policy"); limit = " Your server allows sessions up to " + ({ READ: "Look only", SAFE_ACTION: "Control", SYSTEM_ACTION: "Control", CRITICAL: "Full" }[p.cap] || p.cap) + "."; } catch (e) { /* an older server: fine */ }
+      try { const p = await IRAS.api("/v1/remote/policy"); if (readable(p) && p.cap) limit = " Your server allows sessions up to " + ({ READ: "Look only", SAFE_ACTION: "Control", SYSTEM_ACTION: "Control", CRITICAL: "Full" }[p.cap] || p.cap) + "."; } catch (e) { /* an older server, or a page: the limit is left out */ }
       if (!online.length) return warn("No paired PC is online." + limit, "Turn the PC on and open the IRAS Windows app. Then check again.");
       return ok(online.map((d) => d.display_name).join(", ") + (online.length === 1 ? " is" : " are") + " online." + limit);
     } },

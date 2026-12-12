@@ -1330,7 +1330,8 @@ async function voiceTurn(page, kit, o = {}) {
     check("...and nothing was ended on the server", ended() === endedBefore && !!old && (await openSessions()).includes(old.session_id));
     delete answer["POST /v1/remote/sessions"]; delete answer["POST /v1/remote/invoke"]; delete answer["GET /v1/remote/policy"];
     await page.click("#pcEnd");
-    check("...and it can still be ended, with the real server", !!(await badgeIs(/^No session$/)) && !!old && !(await openSessions()).includes(old.session_id));
+    // the window lets go of the session first and asks the server after that (on purpose), so the badge can say "No session" a moment before the server has ended it: wait for the server
+    check("...and it can still be ended, with the real server", !!(await badgeIs(/^No session$/)) && !!old && !!(await until(async () => !(await openSessions()).includes(old.session_id), 10000, 150)));
 
     /* every long sentence at once, on a small phone */
     await pair();
@@ -1616,6 +1617,126 @@ async function voiceTurn(page, kit, o = {}) {
     made.people = made.people.filter((id) => many.indexOf(id) < 0 || id === alice.person_id || id === bob.person_id);
     const end = await leftNow();
     check("this section left nothing behind, and only Alice and Bob are on the list again", end.nothing === true && (await peopleNow()).map((p) => p.person_id).sort().join() === [alice.person_id, bob.person_id].sort().join(), JSON.stringify(end));
+  });
+
+  /* ------------------------------------------------------------------ Check everything: Calendar and Your PC, pages that are not JSON */
+  await section("Check everything: Calendar and Your PC when the server answers pages that are not JSON", async () => {
+    /* Update 18. IRAS.api gives back null for a page that is not JSON (a wrong address, a sign-in page, a proxy that is waking the server up).
+       The Calendar line read s.available of that null and showed the computer's message "Cannot read properties of null (reading 'available')",
+       and the Your PC line took the page for "no PC" and said "No paired PC is online." although the PC may be on. Now both lines say they
+       cannot tell, in words, and are a Problem. The real test server answers every question that is not made into a page, so the lines read
+       real answers when they can. The pages (and one made-up list of calendar links, so that the events question gets asked) are put in by
+       this test, one place at a time. The PC is a pretend one: it is paired (and online for 65 seconds after that), so pair again before a run. */
+    const SAID = "The server answered, but not in a way I can read.";
+    const LOGS = "Look at the Render logs, then check again.";
+    const CALENDAR = "I cannot tell if your calendar works. " + SAID;
+    const WHICH_PC = "I cannot tell which PC is online. " + SAID;
+    const NO_PC = "No paired PC is online.";
+    const aPage = { status: 200, contentType: "text/html; charset=utf-8", body: "<!doctype html><html><body><h1>Please wait, the server is waking up</h1></body></html>" };   // OK, but not JSON
+    const asJson = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    const LINE_IDS = ["server", "token", "ai", "database", "voice", "face", "voiceid", "leftbehind", "forgetq", "calendar", "rightnow", "pc", "mic", "cam", "listen"];
+    const finished = (page) => until(() => page.evaluate(() => { const b = document.getElementById("checkRun"); return !!b && !b.disabled && document.querySelectorAll("#checkList .check-row").length === 15 && !document.querySelector('#checkList [data-state="wait"]'); }), 120000, 300);
+    const lineOf = (page, id) => page.$eval('#checkList [data-check="' + id + '"]', (e) => ({ state: e.dataset.state, say: e.querySelector(".check-say").textContent, fix: (e.querySelector(".check-fix") || { textContent: "" }).textContent.replace(/^What to do: /, "") }));
+    const allLines = async (page) => { const out = {}; for (const id of LINE_IDS) out[id] = await lineOf(page, id); return out; };
+    const pair = () => api("POST", "/v1/devices/pair", { device_id: "qa-pc-00000001", display_name: "QA PC", platform: "windows", capabilities: ["screen_preview"], app_version: "qa", remote_protocol: 1 });
+    const computer = (x) => /Cannot read propert|undefined|\[object|is not valid JSON/.test(x);
+    const problemsIn = (t) => { const m = /(\d+) problems?/.exec(t); return m ? Number(m[1]) : 0; };
+
+    await pair();
+    const { page, ctx } = await openPage(browser, DESKTOP);
+    await go(page, "settings");
+    await page.setRequestInterception(true);
+    const answer = {};   // "METHOD /path" -> "page" (OK, but not JSON) or a function that makes the JSON. Anything else goes on to the real test server.
+    const sent = [];
+    page.on("request", (r) => {
+      const u = new URL(r.url()).pathname, key = r.method() + " " + u;
+      if (u.startsWith("/v1/calendar/") || u === "/v1/devices" || u.startsWith("/v1/remote/")) sent.push(key);
+      const a = answer[key];
+      if (a === "page") r.respond(aPage);
+      else if (typeof a === "function") r.respond(asJson(a(r)));
+      else r.continue();
+    });
+    const runAgain = async () => { await pair(); await page.evaluate(() => IRAS.check.run()); await finished(page); };
+    const reportNow = () => page.evaluate(() => IRAS.check.report());
+
+    /* ---- 1. nothing is changed: what the two lines say about the real server (the real button, pressed like a person presses it) ---- */
+    await tap(page, "#checkRun");
+    await finished(page);
+    const first = await allLines(page);
+    const firstSummary = await innerText(page, "#checkSummary");
+    check("with real answers, Calendar says something real (not the new sentence, no computer message)", first.calendar.say !== CALENDAR && !computer(first.calendar.say) && !computer(first.calendar.fix), JSON.stringify(first.calendar));
+    check("...and Your PC finds the pretend PC online, with the limit the server allows", first.pc.state === "ok" && /QA PC/.test(first.pc.say) && / Your server allows sessions up to (Look only|Control|Full)\.$/.test(first.pc.say), JSON.stringify(first.pc));
+
+    /* ---- 2. J: the Calendar line ---- */
+    answer["GET /v1/calendar/status"] = "page";
+    await runAgain();
+    const c1 = await lineOf(page, "calendar");
+    check("Calendar, when its first answer is a page that is not JSON, says it cannot tell if the calendar works, and is a Problem", c1.state === "fail" && c1.say === CALENDAR && c1.fix === LOGS, JSON.stringify(c1));
+    check("...no computer message, in the line or in the report that Copy report gives", !computer(c1.say) && !computer(c1.fix) && !computer(await reportNow()), c1.say);
+
+    answer["GET /v1/calendar/status"] = () => ({ available: true, feeds: [{ feed_id: "feed_qa", name: "QA calendar" }] });   // a link is there, so the events question is asked
+    answer["GET /v1/calendar/events"] = "page";
+    sent.length = 0;
+    await runAgain();
+    const c2 = await lineOf(page, "calendar");
+    check("Calendar, when only the events come as a page that is not JSON, says the same", c2.state === "fail" && c2.say === CALENDAR && c2.fix === LOGS && sent.includes("GET /v1/calendar/events"), JSON.stringify({ c2, sent }));
+    check("...no computer message there either", !computer(c2.say) && !computer(await reportNow()), c2.say);
+    delete answer["GET /v1/calendar/status"]; delete answer["GET /v1/calendar/events"];
+
+    /* ---- 3. K: the Your PC line ---- */
+    answer["GET /v1/devices"] = "page";
+    await runAgain();
+    const p1 = await lineOf(page, "pc");
+    const realList = (await api("GET", "/v1/devices")).devices || [];
+    check("Your PC, when the list is a page that is not JSON, says it cannot tell which PC is online, and is a Problem", p1.state === "fail" && p1.say === WHICH_PC && p1.fix === LOGS, JSON.stringify(p1));
+    check("...it never says \"" + NO_PC + "\": the server really has the PC online, the page only hid it", !p1.say.includes("No paired PC") && !(await reportNow()).includes("No paired PC") && realList.some((d) => d.display_name === "QA PC" && d.online), JSON.stringify(realList.map((d) => [d.display_name, d.online])));
+    check("...and no computer message", !computer(p1.say) && !computer(await reportNow()), p1.say);
+
+    answer["GET /v1/devices"] = () => ({ devices: [] });   // a list that can be read, and is empty: that one is true
+    await runAgain();
+    const p2 = await lineOf(page, "pc");
+    check("Your PC, when the list can be read and is empty, still says \"" + NO_PC + "\" (that one is true), as a thing to look at", p2.state === "warn" && p2.say.startsWith(NO_PC) && p2.fix === "Turn the PC on and open the IRAS Windows app. Then check again.", JSON.stringify(p2));
+
+    delete answer["GET /v1/devices"];
+    answer["GET /v1/remote/policy"] = "page";   // the list is real and the limit is a page: only the limit is left out
+    await runAgain();
+    const p3 = await lineOf(page, "pc");
+    check("Your PC, when only the limit comes as a page, still says the PC is online, with no limit sentence and no computer message", p3.state === "ok" && /QA PC/.test(p3.say) && !/allows sessions/.test(p3.say) && !computer(p3.say), JSON.stringify(p3));
+    delete answer["GET /v1/remote/policy"];
+
+    /* ---- 4. both at once: the other lines do not change, the summary and the report count the two problems ---- */
+    answer["GET /v1/calendar/status"] = "page";
+    answer["GET /v1/devices"] = "page";
+    sent.length = 0;
+    await runAgain();
+    const both = await allLines(page);
+    const bothSummary = await innerText(page, "#checkSummary");
+    const others = LINE_IDS.filter((id) => id !== "calendar" && id !== "pc");
+    check("the 13 other lines keep their state when the two lines get pages", others.every((id) => both[id].state === first[id].state), JSON.stringify(others.filter((id) => both[id].state !== first[id].state)));
+    const fails = LINE_IDS.filter((id) => both[id].state === "fail").length;
+    check("the summary counts the two new problems, and every problem in it is a line that says Problem", both.calendar.state === "fail" && both.pc.state === "fail" && problemsIn(bothSummary) === fails && fails >= problemsIn(firstSummary) + 2 - Number(first.calendar.state === "fail") - Number(first.pc.state === "fail"), firstSummary + " -> " + bothSummary);
+    const report = await reportNow();
+    check("the report has the two sentences, no computer message, and no token or address", report.includes("[FAIL] Calendar: " + CALENDAR + "  -> " + LOGS) && report.includes("[FAIL] Your PC: " + WHICH_PC + "  -> " + LOGS) && !computer(report) && !report.includes(TOKEN) && !/https?:\/\//.test(report), report.split("\n").filter((x) => /Calendar|Your PC/.test(x)).join(" | "));
+    check("the two lines only asked: nothing was sent that changes anything", sent.length > 0 && sent.every((k) => k.startsWith("GET ")), JSON.stringify(sent));
+    await shot(page, "check-lines-not-json-desktop");
+    await axeRun(page, "Settings: Check everything with the two new sentences (desktop)");
+    await page.setViewport({ width: 360, height: 740, deviceScaleFactor: 1, isMobile: false, hasTouch: false });   // not "mobile": switching that makes Chrome reload the page
+    await sleep(400);
+    const fit = await page.evaluate(() => {
+      const box = (id) => { const r = document.querySelector('#checkList [data-check="' + id + '"]').getBoundingClientRect(); return { id, left: Math.round(r.left), right: Math.round(r.right) }; };
+      return { boxes: ["calendar", "pc"].map(box), width: window.innerWidth, page: document.documentElement.scrollWidth };
+    });
+    check("on a 360 px phone the two long sentences fit inside the screen, and the page does not scroll sideways", fit.boxes.every((b) => b.left >= 0 && b.right <= fit.width + 1) && fit.page <= fit.width + 1, JSON.stringify(fit));
+    await shot(page, "check-lines-not-json-phone");
+    await axeRun(page, "Settings: Check everything with the two new sentences (360 px phone)");
+    await page.setViewport({ width: DESKTOP.width, height: DESKTOP.height, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
+
+    /* ---- 5. when the pages stop, both lines go back to what they said at the start ---- */
+    for (const k of Object.keys(answer)) delete answer[k];
+    await runAgain();
+    const back = await allLines(page);
+    check("when the pages stop, Calendar and Your PC say again what they said before, word for word", JSON.stringify([back.calendar, back.pc]) === JSON.stringify([first.calendar, first.pc]), JSON.stringify([back.calendar, back.pc]));
+    await ctx.close();
   });
 
   /* ------------------------------------------------------------------ Agents */
