@@ -1739,6 +1739,163 @@ async function voiceTurn(page, kit, o = {}) {
     await ctx.close();
   });
 
+  await section("Check everything: five lines that said something false for pages that are not JSON", async () => {
+    /* Update 19. Update 18 did the Calendar and Your PC lines. A run of the whole of Check everything with a page for every question
+       showed five more lines that said something false or good for a page that is not JSON (IRAS.api gives back null for it):
+       Server said "IRAS Cloud  is running." and Access token said "The server accepted your token." (a wrong address looked fine at the
+       top of the list), Forget completely said "Skipped: nobody is on her list yet" (a grey line, so it hid the problem), Right now
+       blamed the time zone, and Her voice said "A voice answered (3 KB)" for a page of 3 KB. Now each says that it cannot tell, in words,
+       and is a Problem. The real test server answers every question that is not made into a page, so the lines read real answers when
+       they can. The pages (and a made-up sound, because this test server cannot make speech without the internet) are put in by this
+       test, one place at a time. Her list has one real person on it ("QA Check lines"), so a page that hides the list can be shown to hide it. */
+    const SAID = "The server answered, but not in a way I can read.";
+    const LOGS = "Look at the Render logs, then check again.";
+    const SERVER = "I cannot tell if the server is running. " + SAID;
+    const TOKEN_SAYS = "I cannot tell if the server accepted your token. " + SAID;   // (TOKEN, without the _SAYS, is the real access token of this test)
+    const VOICE = "I cannot tell if she can speak. " + SAID;
+    const LIST = "I cannot tell if anybody is on her list. " + SAID;
+    const RIGHT = "I cannot tell if Right now works. " + SAID;
+    const ADDRESS = "Check the address in Connection above. A sleeping service takes about a minute to wake, so wait a minute and check again. If it stays, look at the Render logs.";
+    const NOBODY = "Skipped: nobody is on her list yet, so there is nothing to ask about. Teach her a face or a voice in Identity, then check again.";
+    const TIME_ZONE = "The server could not read this device's time zone, so she has no time of day.";
+    const aPage = { status: 200, contentType: "text/html; charset=utf-8", body: "<!doctype html><html><body><h1>Please wait, the server is waking up</h1>" + "<p>This page is not data.</p>".repeat(40) + "</body></html>" };   // OK, but not JSON (and bigger than a tiny answer)
+    const asJson = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    const aSound = { respond: { status: 200, contentType: "audio/mpeg", headers: { "X-IRAS-Voice": "gemini:Kore" }, body: Buffer.alloc(4096, 1) } };   // a Gemini voice, because this page asks for one: another voice would be the older "Gemini did not answer" warning
+    const LINE_IDS = ["server", "token", "ai", "database", "voice", "face", "voiceid", "leftbehind", "forgetq", "calendar", "rightnow", "pc", "mic", "cam", "listen"];
+    const finished = (page) => until(() => page.evaluate(() => { const b = document.getElementById("checkRun"); return !!b && !b.disabled && document.querySelectorAll("#checkList .check-row").length === 15 && !document.querySelector('#checkList [data-state="wait"]'); }), 120000, 300);
+    const lineOf = (page, id) => page.$eval('#checkList [data-check="' + id + '"]', (e) => ({ state: e.dataset.state, say: e.querySelector(".check-say").textContent, fix: (e.querySelector(".check-fix") || { textContent: "" }).textContent.replace(/^What to do: /, "") }));
+    const allLines = async (page) => { const out = {}; for (const id of LINE_IDS) out[id] = await lineOf(page, id); return out; };
+    const computer = (x) => /Cannot read propert|undefined|\[object|is not valid JSON/.test(x);
+    const problemsIn = (t) => { const m = /(\d+) problems?/.exec(t); return m ? Number(m[1]) : 0; };
+    const SAYS = { server: SERVER, token: TOKEN_SAYS, voice: VOICE, forgetq: LIST, rightnow: RIGHT };
+
+    const person = await makePerson("QA Check lines");
+    const { page, ctx } = await openPage(browser, DESKTOP);
+    await go(page, "settings");
+    await page.setRequestInterception(true);
+    const answer = {};   // "METHOD /path" -> "page" (OK, but not JSON), a function that makes the JSON, or { respond: {...} } (the exact answer). Anything else goes on to the real test server.
+    const sent = [];
+    page.on("request", (r) => {
+      const u = new URL(r.url()).pathname, key = r.method() + " " + u;
+      if (u === "/health" || u === "/v1/tts" || u === "/v1/providers/status" || u === "/v1/right-now" || u.startsWith("/v1/identity/")) sent.push(key);
+      const a = answer[key];
+      if (a === "page") r.respond(aPage);
+      else if (typeof a === "function") r.respond(asJson(a(r)));
+      else if (a && a.respond) r.respond(a.respond);
+      else r.continue();
+    });
+    const runAgain = async () => { await page.evaluate(() => IRAS.check.run()); await finished(page); };
+    const reportNow = () => page.evaluate(() => IRAS.check.report());
+    const clear = () => { for (const k of Object.keys(answer)) delete answer[k]; };
+    const realPeople = async () => (await api("GET", "/v1/identity/people")).people || [];
+
+    /* ---- 1. nothing is changed: what the five lines say about the real server (the real button, pressed like a person presses it) ---- */
+    await tap(page, "#checkRun");
+    await finished(page);
+    const first = await allLines(page);
+    const firstSummary = await innerText(page, "#checkSummary");
+    check("with real answers, Server says the real server is running, and Access token says it accepted the token", first.server.state === "ok" && /^IRAS Cloud \S+ is running, up .+\.$/.test(first.server.say) && first.token.state === "ok" && first.token.say === "The server accepted your token.", JSON.stringify([first.server, first.token]));
+    check("...Forget completely asks about the people on her list, and Right now works", first.forgetq.state === "ok" && /^Asked about \d+ (person|people)\./.test(first.forgetq.say) && first.rightnow.state === "ok" && /^Works, as /.test(first.rightnow.say), JSON.stringify([first.forgetq, first.rightnow]));
+    check("...and none of the five says the new sentences, or a computer message", Object.keys(SAYS).every((id) => !first[id].say.includes("I cannot tell") && !computer(first[id].say) && !computer(first[id].fix)), JSON.stringify(first));
+
+    /* ---- 2. four lines at once, each with its own page: Server, Her voice, Forget completely and Right now ---- */
+    answer["GET /health"] = "page"; answer["POST /v1/tts"] = "page"; answer["GET /v1/identity/people"] = "page"; answer["GET /v1/right-now"] = "page";
+    await runAgain();
+    const a = await allLines(page);
+    const realHealth = await api("GET", "/health");
+    const there = (await realPeople()).some((x) => x.person_id === person.person_id);
+    check("Server, when /health is a page that is not JSON, says it cannot tell if the server is running, says what to do, and is a Problem", a.server.state === "fail" && a.server.say === SERVER && a.server.fix === ADDRESS, JSON.stringify(a.server));
+    check("...it never says \"IRAS Cloud ... is running\": the real server was running, the page only hid it", !/IRAS Cloud/.test(a.server.say) && realHealth && realHealth.ok === true && realHealth.service === "IRAS Cloud", JSON.stringify(realHealth));
+    check("...the lines after it are still asked (a page does not mark the server as down), and the token line has its own answer", a.token.state === "ok" && a.database.state !== "skip" && !LINE_IDS.some((id) => /could not be reached/.test(a[id].say)), JSON.stringify([a.token, a.database]));
+    check("Her voice, when the speech answer is a page of 1 KB or more, says it cannot tell if she can speak, and is a Problem", a.voice.state === "fail" && a.voice.say === VOICE && a.voice.fix === LOGS && !/A voice answered|KB/.test(a.voice.say), JSON.stringify(a.voice));
+    check("Forget completely, when her list of people is a page, says it cannot tell if anybody is on her list, and is a Problem (not a grey \"Skipped\")", a.forgetq.state === "fail" && a.forgetq.say === LIST && a.forgetq.fix === LOGS, JSON.stringify(a.forgetq));
+    check("...it never says \"nobody is on her list\": the real server has the person on her list, the page only hid it", !/nobody/i.test(a.forgetq.say) && there, JSON.stringify({ said: a.forgetq.say, there }));
+    check("Right now, when its answer is a page, says it cannot tell if Right now works, and does not blame the time zone", a.rightnow.state === "fail" && a.rightnow.say === RIGHT && a.rightnow.fix === LOGS && !/time zone|time of day/.test(a.rightnow.say), JSON.stringify(a.rightnow));
+    check("...no computer message in the five lines, or in the report that Copy report gives", Object.keys(SAYS).every((id) => !computer(a[id].say) && !computer(a[id].fix)) && !computer(await reportNow()), await reportNow());
+
+    /* ---- 3. Access token: the answer of the providers question is a page ---- */
+    clear();
+    answer["GET /v1/providers/status"] = "page";
+    sent.length = 0;
+    await runAgain();
+    const b = await allLines(page);
+    const realProviders = await api("GET", "/v1/providers/status");
+    check("Access token, when the providers answer is a page, says it cannot tell if the server accepted the token, and is a Problem", b.token.state === "fail" && b.token.say === TOKEN_SAYS && b.token.fix === LOGS, JSON.stringify(b.token));
+    check("...it never says the token was accepted: the real server did answer the token, the page only hid it", !b.token.say.startsWith("The server accepted") && realProviders && Array.isArray(realProviders.providers), JSON.stringify(Object.keys(realProviders || {})));
+    check("...the token is not marked as bad (that is not known), so no line says \"fix the access token first\" and the lines after it are asked", !LINE_IDS.some((id) => /fix the access token first/.test(b[id].say)) && b.calendar.state !== "skip" && b.pc.state !== "skip" && sent.includes("GET /v1/identity/people"), JSON.stringify({ calendar: b.calendar.state, pc: b.pc.state, sent }));
+
+    answer["GET /v1/providers/status"] = { respond: { status: 401, contentType: "application/json", body: "{}" } };   // a token that is refused: that one is known
+    await runAgain();
+    const c = await allLines(page);
+    check("a refused token is still said as before: refused, with what to do, and the lines that need it are skipped", c.token.state === "fail" && c.token.say === "The server refused the access token." && /IRAS_API_TOKEN/.test(c.token.fix) && c.forgetq.state === "skip" && c.forgetq.say === "Skipped: fix the access token first." && c.voice.say === "Skipped: fix the access token first.", JSON.stringify([c.token, c.forgetq, c.voice]));
+
+    /* ---- 4. answers that can be read, but are not an object (or say they are not sound): they count the same ---- */
+    clear();
+    answer["GET /health"] = () => [];                        // JSON, but a list: the page cannot read it either
+    answer["GET /v1/identity/people"] = () => ({});          // an object without a list of people
+    answer["GET /v1/right-now"] = () => [];
+    answer["POST /v1/tts"] = { respond: { status: 200, contentType: "application/json", body: "{}" } };   // an answer that says it is not sound
+    await runAgain();
+    const d = await allLines(page);
+    check("Server, Her voice, Forget completely and Right now say the same when the answer is a list, an object with no list, or says it is not sound", d.server.say === SERVER && d.voice.say === VOICE && d.forgetq.say === LIST && d.rightnow.say === RIGHT && ["server", "voice", "forgetq", "rightnow"].every((id) => d[id].state === "fail"), JSON.stringify([d.server, d.voice, d.forgetq, d.rightnow]));
+
+    /* ---- 5. answers that can be read and are true: what they said before ---- */
+    clear();
+    answer["GET /health"] = () => ({ ok: true, service: "IRAS Cloud", version: "qa-1", uptime_seconds: 125 });
+    answer["GET /v1/identity/people"] = () => ({ people: [] });      // a list that can be read, and is empty: that one is true
+    answer["GET /v1/right-now"] = () => ({});                        // an object that can be read, with no clock: the time zone is the problem
+    answer["POST /v1/tts"] = aSound;                                 // a made-up sound: audio/mpeg, 4 KB, with the voice's name
+    await runAgain();
+    const e = await allLines(page);
+    check("Server says what it said before for an answer that can be read", e.server.state === "ok" && e.server.say === "IRAS Cloud qa-1 is running, up 2 min.", JSON.stringify(e.server));
+    check("Her voice says what it said before for a sound: the voice's name, the size, and what to press", e.voice.state === "ok" && e.voice.say === "gemini:Kore answered (4 KB). Press \"Test her voice\" above to listen.", JSON.stringify(e.voice));
+    check("Forget completely still says it was skipped when the list can be read and is empty (that one is true), and asks nobody", e.forgetq.state === "skip" && e.forgetq.say === NOBODY, JSON.stringify(e.forgetq));
+    check("Right now still blames the time zone when it can read an answer that has no clock (that one is true), as a thing to look at", e.rightnow.state === "warn" && e.rightnow.say === TIME_ZONE && e.rightnow.fix === "Reload the page and check again.", JSON.stringify(e.rightnow));
+
+    /* ---- 6. a person's own question is a page: the words of update 12 stay ---- */
+    clear();
+    answer["GET /v1/identity/people/" + person.person_id + "/forget-preview"] = "page";
+    await runAgain();
+    const f = await lineOf(page, "forgetq");
+    check("Forget completely, when the question about one person is a page, says what it said in update 12", f.state === "fail" && f.say === SAID && f.fix === LOGS, JSON.stringify(f));
+
+    /* ---- 7. all five at once: the other lines do not change, the summary and the report count them ---- */
+    clear();
+    answer["GET /health"] = "page"; answer["GET /v1/providers/status"] = "page"; answer["POST /v1/tts"] = "page"; answer["GET /v1/identity/people"] = "page"; answer["GET /v1/right-now"] = "page";
+    sent.length = 0;
+    await runAgain();
+    const g = await allLines(page);
+    const gSummary = await innerText(page, "#checkSummary");
+    const others = LINE_IDS.filter((id) => !Object.keys(SAYS).includes(id) && id !== "ai" && id !== "pc");   // not the AI line (it reads the same answer as Access token: a later update), and not Your PC (the pretend PC of the section before this one is online for only 65 seconds, so that line changes by itself)
+    check("the other lines keep their state when the five lines get pages", others.every((id) => g[id].state === first[id].state), JSON.stringify(others.filter((id) => g[id].state !== first[id].state)));
+    const fails = LINE_IDS.filter((id) => g[id].state === "fail").length;
+    check("the five lines are Problems, and the summary counts every Problem and starts with the Server line", Object.keys(SAYS).every((id) => g[id].state === "fail" && g[id].say === SAYS[id]) && problemsIn(gSummary) === fails && /Start with: Server\./.test(gSummary), firstSummary + " -> " + gSummary);
+    const report = await reportNow();
+    const onlyAI = report.split("\n").filter((x) => computer(x)).every((x) => x.startsWith("[FAIL] AI:"));
+    check("the report has the five sentences, no token and no address, and no computer message except (for now) the AI line", report.includes("[FAIL] Server: " + SERVER + "  -> " + ADDRESS) && report.includes("[FAIL] Access token: " + TOKEN_SAYS + "  -> " + LOGS) && report.includes("[FAIL] Her voice: " + VOICE + "  -> " + LOGS) && report.includes("[FAIL] Forget completely: " + LIST + "  -> " + LOGS) && report.includes("[FAIL] Right now: " + RIGHT + "  -> " + LOGS) && !report.includes(TOKEN) && !/https?:\/\//.test(report) && onlyAI, report.split("\n").filter((x) => /Server|Access|voice|Forget|Right now/.test(x)).join(" | "));
+    check("the five lines only asked: the only thing sent is the tiny speech request", sent.length > 0 && sent.filter((k) => !k.startsWith("GET ")).every((k) => k === "POST /v1/tts"), JSON.stringify(sent));
+    await shot(page, "check-five-lines-not-json-desktop");
+    await axeRun(page, "Settings: Check everything with the five new sentences (desktop)");
+    await page.setViewport({ width: 360, height: 740, deviceScaleFactor: 1, isMobile: false, hasTouch: false });   // not "mobile": switching that makes Chrome reload the page
+    await sleep(400);
+    const fit = await page.evaluate((ids) => {
+      const box = (id) => { const r = document.querySelector('#checkList [data-check="' + id + '"]').getBoundingClientRect(); return { id, left: Math.round(r.left), right: Math.round(r.right) }; };
+      return { boxes: ids.map(box), width: window.innerWidth, page: document.documentElement.scrollWidth };
+    }, Object.keys(SAYS));
+    check("on a 360 px phone the five lines (the Server line has the longest help) fit inside the screen, and the page does not scroll sideways", fit.boxes.every((x) => x.left >= 0 && x.right <= fit.width + 1) && fit.page <= fit.width + 1, JSON.stringify(fit));
+    await shot(page, "check-five-lines-not-json-phone");
+    await axeRun(page, "Settings: Check everything with the five new sentences (360 px phone)");
+    await page.setViewport({ width: DESKTOP.width, height: DESKTOP.height, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
+
+    /* ---- 8. when the pages stop, the five lines go back to what they said at the start ---- */
+    clear();
+    await runAgain();
+    const back = await allLines(page);
+    check("when the pages stop, the five lines say again what they said before (the Server line only changes its uptime)", Object.keys(SAYS).every((id) => back[id].state === first[id].state) && /^IRAS Cloud \S+ is running, up .+\.$/.test(back.server.say) && back.token.say === first.token.say && back.forgetq.say === first.forgetq.say && back.rightnow.say === first.rightnow.say, JSON.stringify(back));
+    check("nothing was changed on the real server: the person is still on her list", (await realPeople()).some((x) => x.person_id === person.person_id));
+    await ctx.close();
+  });
+
   /* ------------------------------------------------------------------ Agents */
   await section("Agents screen: reminders and calendars", async () => {
     const { page, ctx } = await openPage(browser, DESKTOP);

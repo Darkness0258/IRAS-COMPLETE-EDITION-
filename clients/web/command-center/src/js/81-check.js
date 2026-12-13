@@ -53,12 +53,19 @@
 
   /* A server that says OK but answers a page, not data (a wrong address, a sign-in page, a proxy that is waking the server up).
      IRAS.api gives back null for that and does not fail, so a line has to look at its answer before it reads anything from it.
-     If it cannot read the answer, it says what is true: it cannot tell, and the line is a Problem. */
+     If it cannot read the answer, it says what is true: it cannot tell, and the line is a Problem.
+     No line may say OK, "skipped" or a made-up cause for a page: that would look fine, or point at the wrong thing, for a wrong address. */
   const readable = (a) => !!a && typeof a === "object" && !Array.isArray(a);
   const UNREADABLE = "The server answered, but not in a way I can read.";
   const LOOK_AGAIN = "Look at the Render logs, then check again.";
   const WHICH_PC = "I cannot tell which PC is online. " + UNREADABLE;
   const CALENDAR_UNREADABLE = "I cannot tell if your calendar works. " + UNREADABLE;
+  const SERVER_UNREADABLE = "I cannot tell if the server is running. " + UNREADABLE;
+  const TOKEN_UNREADABLE = "I cannot tell if the server accepted your token. " + UNREADABLE;
+  const VOICE_UNREADABLE = "I cannot tell if she can speak. " + UNREADABLE;
+  const LIST_UNREADABLE = "I cannot tell if anybody is on her list. " + UNREADABLE;
+  const RIGHT_NOW_UNREADABLE = "I cannot tell if Right now works. " + UNREADABLE;
+  const CHECK_ADDRESS = "Check the address in Connection above. A sleeping service takes about a minute to wake, so wait a minute and check again. If it stays, look at the Render logs.";
 
   /* what a failed call usually means, in words you can act on */
   function tokenFix(message) {
@@ -76,13 +83,18 @@
       try { r = await timed(fetch(base + "/health"), 70000); }
       catch (e) { ctx.down = true; return fail("Could not reach " + hostOf(base) + ".", "On Render, open the dashboard and check the service is running. A sleeping service takes about a minute to wake, so try again. Also check the address above."); }
       if (!r.ok) { ctx.down = true; return fail("The server answered " + r.status + ".", "Open the Render logs and look for the error."); }
-      const j = await r.json().catch(() => ({}));
+      let j = null;
+      try { j = await r.json(); } catch (e) { /* a web page, not data */ }
+      if (!readable(j)) return fail(SERVER_UNREADABLE, CHECK_ADDRESS);
       return ok((j.service || "IRAS Cloud") + " " + (j.version || "") + " is running" + (j.uptime_seconds != null ? ", up " + upText(j.uptime_seconds) : "") + ".");
     } },
 
     { id: "token", name: "Access token", needsServer: true, run: async (ctx) => {
-      try { await providers(ctx); return ok("The server accepted your token."); }
+      let p;
+      try { p = await providers(ctx); }
       catch (e) { ctx.tokenBad = true; return fail(e.message, tokenFix(e.message)); }
+      if (!readable(p)) return fail(TOKEN_UNREADABLE, LOOK_AGAIN);   // not known: the token is not marked as bad, so the lines after it still ask
+      return ok("The server accepted your token.");
     } },
 
     { id: "ai", name: "AI", needsToken: true, run: async (ctx) => {
@@ -115,6 +127,8 @@
         let d = ""; try { d = (await r.json()).detail; } catch (e) { /* no body */ }
         return fail(typeof d === "string" && d ? d : "The server answered " + r.status + ".", "Look at the Render logs. Check GEMINI_API_KEY if you chose a Gemini voice.");
       }
+      const kind = String(r.headers.get("Content-Type") || "");   // the server sends audio/wav or audio/mpeg; a web page says text/html
+      if (kind && !/^audio\//i.test(kind)) return fail(VOICE_UNREADABLE, LOOK_AGAIN);
       const used = r.headers.get("X-IRAS-Voice") || "", note = r.headers.get("X-IRAS-Voice-Note") || "";
       const size = (await r.blob()).size;
       if (size < 500) return fail("The server sent no sound.", "Look at the Render logs.");
@@ -163,7 +177,9 @@
     /* What "Forget completely" would delete, for each person on her list, one after the other. The same read-only
        question the button asks before it deletes. Numbers only, added up: no name and no id ever goes in the line. */
     { id: "forgetq", name: "Forget completely", needsToken: true, run: async () => {
-      const list = ((await timed(IRAS.api("/v1/identity/people"), 25000)) || {}).people || [];
+      const answer = await timed(IRAS.api("/v1/identity/people"), 25000);
+      if (!readable(answer) || !Array.isArray(answer.people)) return fail(LIST_UNREADABLE, LOOK_AGAIN);   // a list that is empty is true; a page is not the same as an empty list
+      const list = answer.people;
       const sum = { faces: 0, voices: 0, memories: 0, facts: 0, calendars: 0, reminders: 0, waiting: 0, fromCalendars: 0, styles: 0 };
       let answered = 0;
       for (const person of list.slice(0, ASK_AT_MOST)) {
@@ -219,7 +235,8 @@
         if (/not found|404/i.test(String((e && e.message) || ""))) return fail("The server does not have Right now yet.", "Push the new version to GitHub and let Render redeploy. Then check again.");
         throw e;
       }
-      if (!f || !f.clock) return warn("The server could not read this device's time zone, so she has no time of day.", "Reload the page and check again.");
+      if (!readable(f)) return fail(RIGHT_NOW_UNREADABLE, LOOK_AGAIN);
+      if (!f.clock) return warn("The server could not read this device's time zone, so she has no time of day.", "Reload the page and check again.");
       const guest = f.who && f.who.kind === "guest";
       const as = guest ? "a guest (only the time of day is given)" : f.who && f.who.kind === "person" ? "the person who is here" : "nobody in particular (shared things only)";
       const cal = f.calendar || {}, rem = f.reminders || {};
