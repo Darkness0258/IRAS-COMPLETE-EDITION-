@@ -15,8 +15,8 @@ with a page that is not JSON (a wrong address, a sign-in page, a proxy that is w
 
 What was true before is still said: an empty list of people is still "Skipped: nobody is on her list yet", an answer without a time
 zone still blames the time zone, and an answer that can be read says what it said. Nothing new is asked and nothing is sent: no server
-change. The lines AI, Face ID, Voice ID and Database (computer messages for a page) are a later update, and these tests do not pin
-their words.
+change. The lines AI, Face ID, Voice ID and Database (computer messages for a page) were done in update 20 (see
+test_command_center_unreadable_check_last_lines.py), and these tests do not pin their words.
 
 These tests read the source and the built page, and they run the REAL script under Node with a pretend page and a pretend server (they
 press the real "Run checks"). The real browser test (qa/browser-test.cjs, the section "Check everything: Server, Access token, Her
@@ -440,7 +440,7 @@ def test_with_a_page_for_every_question_no_line_says_something_good_or_false():
         assert line(r, name).startswith(f"[FAIL] {name}: {said}  -> "), (name, line(r, name))
     assert line(r, "Left behind") == "[FAIL] Left behind: " + SAID + "  -> " + LOGS                  # update 12
     for name in ("AI", "Database", "Face ID", "Voice ID"):
-        assert not line(r, name).startswith("[OK]"), name                                               # their words are for a later update; they must not say good
+        assert not line(r, name).startswith("[OK]"), name                                               # their words came in update 20; they must not say good
     for false_line in ("IRAS Cloud", "A voice answered", "nobody is on her list", "time zone", "No paired PC is online", "Nothing is left behind", "[SKIP]"):
         assert false_line not in r["report"], false_line
     assert "Summary: 3 ok, 0 to look at, 12 problems." in r["report"]                                  # only the three lines of the browser are good

@@ -54,7 +54,8 @@
   /* A server that says OK but answers a page, not data (a wrong address, a sign-in page, a proxy that is waking the server up).
      IRAS.api gives back null for that and does not fail, so a line has to look at its answer before it reads anything from it.
      If it cannot read the answer, it says what is true: it cannot tell, and the line is a Problem.
-     No line may say OK, "skipped" or a made-up cause for a page: that would look fine, or point at the wrong thing, for a wrong address. */
+     No line may say OK, "skipped" or a made-up cause for a page: that would look fine, or point at the wrong thing, for a wrong address.
+     And no line shows the computer's own message for a page ("Cannot read properties of null"): the person cannot do anything with it. */
   const readable = (a) => !!a && typeof a === "object" && !Array.isArray(a);
   const UNREADABLE = "The server answered, but not in a way I can read.";
   const LOOK_AGAIN = "Look at the Render logs, then check again.";
@@ -65,6 +66,10 @@
   const VOICE_UNREADABLE = "I cannot tell if she can speak. " + UNREADABLE;
   const LIST_UNREADABLE = "I cannot tell if anybody is on her list. " + UNREADABLE;
   const RIGHT_NOW_UNREADABLE = "I cannot tell if Right now works. " + UNREADABLE;
+  const AI_UNREADABLE = "I cannot tell if an AI is ready. " + UNREADABLE;
+  const DATABASE_UNREADABLE = "I cannot tell if the database is connected. " + UNREADABLE;
+  const FACE_UNREADABLE = "I cannot tell if Face ID works. " + UNREADABLE;
+  const VOICE_ID_UNREADABLE = "I cannot tell if Voice ID works. " + UNREADABLE;
   const CHECK_ADDRESS = "Check the address in Connection above. A sleeping service takes about a minute to wake, so wait a minute and check again. If it stays, look at the Render logs.";
 
   /* what a failed call usually means, in words you can act on */
@@ -99,6 +104,7 @@
 
     { id: "ai", name: "AI", needsToken: true, run: async (ctx) => {
       const p = await providers(ctx);
+      if (!readable(p)) return fail(AI_UNREADABLE, LOOK_AGAIN);
       const rows = p.providers || [];
       const ready = rows.filter((x) => x.ready).map((x) => x.name);
       if (!p.configured_count && !rows.length) return fail("No AI provider has a key.", "Add an AI key in Render, under Environment (for example GEMINI_API_KEY), and redeploy.");
@@ -109,7 +115,9 @@
     { id: "database", name: "Database", needsServer: true, run: async () => {
       const r = await timed(fetch(server() + "/ready"), 25000);
       if (!r.ok) return warn("The server did not give its database status (it answered " + r.status + ").", "Deploy the latest version, then check again.");
-      const j = await r.json();
+      let j = null;
+      try { j = await r.json(); } catch (e) { /* a web page, not data */ }
+      if (!readable(j)) return fail(DATABASE_UNREADABLE, LOOK_AGAIN);
       const help = String(j.database_help || "");
       if (j.database === "sqlite-fallback") return fail("The server could not reach your database, so it is using temporary storage.", (help ? help + " " : "") + "Anything saved now is lost when Render restarts. Check DATABASE_URL in Render.");
       if (j.database === "postgres" && j.database_ok) return ok("Your database (Postgres, for example Supabase) is connected.");
@@ -138,12 +146,14 @@
 
     { id: "face", name: "Face ID", needsToken: true, run: async (ctx) => {
       const s = await identity(ctx);
+      if (!readable(s)) return fail(FACE_UNREADABLE, LOOK_AGAIN);
       if (!s.available) return fail("Not available. " + (s.reason || ""), "These need numpy, onnxruntime and OpenCV on the server. Look at the Render build log for the install step.");
       return s.models_ready ? ok("Ready. " + (s.people || 0) + " " + ((s.people || 0) === 1 ? "person is" : "people are") + " known.") : warn("Ready, but the face models are not downloaded yet.", "The first picture downloads about 15 MB. After each Render restart it downloads again.");
     } },
 
     { id: "voiceid", name: "Voice ID", needsToken: true, run: async (ctx) => {
       const s = await identity(ctx);
+      if (!readable(s)) return fail(VOICE_ID_UNREADABLE, LOOK_AGAIN);
       if (!s.voice) return warn("The server does not know Voice ID yet.", "Deploy the latest update.");
       if (!s.voice.available) return fail("Not available. " + (s.voice.reason || ""), "It needs numpy and onnxruntime on the server. Look at the Render build log.");
       const during = IRAS.autoid ? " Voice check while you talk: " + IRAS.autoid.hint() : "";
@@ -159,7 +169,7 @@
         if (oldServer(e)) return warn("The server cannot say yet what people she forgot before left behind.", TOO_OLD);
         throw e;
       }
-      if (!p || typeof p !== "object") return fail(UNREADABLE, LOOK_AGAIN);
+      if (!readable(p)) return fail(UNREADABLE, LOOK_AGAIN);
       if (p.nothing) return ok("Nothing is left behind. Everything private she keeps belongs to someone on her list.");
       const n = (k) => Number(p[k]) || 0, people = n("people"), things = [];
       if (n("memories")) things.push(count(n("memories"), "memory", "memories"));
@@ -191,7 +201,7 @@
           return fail("The server could not say what Forget completely would delete for a person on her list. " + said(e).slice(0, 160),
             "Look at the Render logs. Until this works, the button Forget completely cannot ask its question, so it deletes nothing.");
         }
-        if (!plan || typeof plan !== "object") return fail(UNREADABLE, LOOK_AGAIN);
+        if (!readable(plan)) return fail(UNREADABLE, LOOK_AGAIN);
         answered += 1;
         const n = (k) => Number(plan[k]) || 0;
         sum.faces += n("faces"); sum.voices += n("voices"); sum.memories += n("memories"); sum.facts += n("facts");

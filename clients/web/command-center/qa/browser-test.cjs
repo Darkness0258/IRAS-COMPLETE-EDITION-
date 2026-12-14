@@ -1866,13 +1866,13 @@ async function voiceTurn(page, kit, o = {}) {
     await runAgain();
     const g = await allLines(page);
     const gSummary = await innerText(page, "#checkSummary");
-    const others = LINE_IDS.filter((id) => !Object.keys(SAYS).includes(id) && id !== "ai" && id !== "pc");   // not the AI line (it reads the same answer as Access token: a later update), and not Your PC (the pretend PC of the section before this one is online for only 65 seconds, so that line changes by itself)
+    const others = LINE_IDS.filter((id) => !Object.keys(SAYS).includes(id) && id !== "ai" && id !== "pc");   // not the AI line (it reads the same answer as Access token, so it changes too), and not Your PC (the pretend PC of the section before this one is online for only 65 seconds, so that line changes by itself)
     check("the other lines keep their state when the five lines get pages", others.every((id) => g[id].state === first[id].state), JSON.stringify(others.filter((id) => g[id].state !== first[id].state)));
     const fails = LINE_IDS.filter((id) => g[id].state === "fail").length;
     check("the five lines are Problems, and the summary counts every Problem and starts with the Server line", Object.keys(SAYS).every((id) => g[id].state === "fail" && g[id].say === SAYS[id]) && problemsIn(gSummary) === fails && /Start with: Server\./.test(gSummary), firstSummary + " -> " + gSummary);
     const report = await reportNow();
-    const onlyAI = report.split("\n").filter((x) => computer(x)).every((x) => x.startsWith("[FAIL] AI:"));
-    check("the report has the five sentences, no token and no address, and no computer message except (for now) the AI line", report.includes("[FAIL] Server: " + SERVER + "  -> " + ADDRESS) && report.includes("[FAIL] Access token: " + TOKEN_SAYS + "  -> " + LOGS) && report.includes("[FAIL] Her voice: " + VOICE + "  -> " + LOGS) && report.includes("[FAIL] Forget completely: " + LIST + "  -> " + LOGS) && report.includes("[FAIL] Right now: " + RIGHT + "  -> " + LOGS) && !report.includes(TOKEN) && !/https?:\/\//.test(report) && onlyAI, report.split("\n").filter((x) => /Server|Access|voice|Forget|Right now/.test(x)).join(" | "));
+    const onlyAI = !computer(report);   // update 20 did the lines that still showed the computer's message (AI, Face ID, Voice ID, Database): none is left
+    check("the report has the five sentences, no token and no address, and no computer message at all", report.includes("[FAIL] Server: " + SERVER + "  -> " + ADDRESS) && report.includes("[FAIL] Access token: " + TOKEN_SAYS + "  -> " + LOGS) && report.includes("[FAIL] Her voice: " + VOICE + "  -> " + LOGS) && report.includes("[FAIL] Forget completely: " + LIST + "  -> " + LOGS) && report.includes("[FAIL] Right now: " + RIGHT + "  -> " + LOGS) && !report.includes(TOKEN) && !/https?:\/\//.test(report) && onlyAI, report.split("\n").filter((x) => /Server|Access|voice|Forget|Right now/.test(x)).join(" | "));
     check("the five lines only asked: the only thing sent is the tiny speech request", sent.length > 0 && sent.filter((k) => !k.startsWith("GET ")).every((k) => k === "POST /v1/tts"), JSON.stringify(sent));
     await shot(page, "check-five-lines-not-json-desktop");
     await axeRun(page, "Settings: Check everything with the five new sentences (desktop)");
@@ -1893,6 +1893,169 @@ async function voiceTurn(page, kit, o = {}) {
     const back = await allLines(page);
     check("when the pages stop, the five lines say again what they said before (the Server line only changes its uptime)", Object.keys(SAYS).every((id) => back[id].state === first[id].state) && /^IRAS Cloud \S+ is running, up .+\.$/.test(back.server.say) && back.token.say === first.token.say && back.forgetq.say === first.forgetq.say && back.rightnow.say === first.rightnow.say, JSON.stringify(back));
     check("nothing was changed on the real server: the person is still on her list", (await realPeople()).some((x) => x.person_id === person.person_id));
+    await ctx.close();
+  });
+
+  await section("Check everything: four lines that showed the computer's message for pages that are not JSON", async () => {
+    /* Update 20. Updates 18 and 19 did the Calendar, Your PC, Server, Access token, Her voice, Forget completely and Right now lines.
+       Four lines were left that read their answer without looking at it. For a page that is not JSON (IRAS.api gives back null for it)
+       AI, Face ID and Voice ID showed the computer's own message ("Cannot read properties of null (reading 'providers')") and Database showed
+       "Unexpected token '<' ... is not valid JSON". For a JSON list they said a cause nobody had checked ("No AI provider has a key.",
+       "Not available.", "No database is set", "The server does not know Voice ID yet."). The same list also got past the old "is it an
+       object?" check of Left behind ("Only old reminder notices are left: .") and of a person's own "what would Forget completely delete?"
+       question, which gave an OK: "nothing but their names". Now every line says that it cannot tell, in words, and is a Problem. The real
+       test server answers every question that is not made into a page or a list. A person is on her list, so a page that hides the list
+       or the person's own question can be shown to hide it. */
+    const SAID = "The server answered, but not in a way I can read.";
+    const LOGS = "Look at the Render logs, then check again.";
+    const SERVER = "I cannot tell if the server is running. " + SAID;
+    const TOKEN_SAYS = "I cannot tell if the server accepted your token. " + SAID;   // (TOKEN, without the _SAYS, is the real access token of this test)
+    const AI = "I cannot tell if an AI is ready. " + SAID;
+    const DATABASE = "I cannot tell if the database is connected. " + SAID;
+    const VOICE = "I cannot tell if she can speak. " + SAID;
+    const FACE = "I cannot tell if Face ID works. " + SAID;
+    const VOICE_ID = "I cannot tell if Voice ID works. " + SAID;
+    const LIST = "I cannot tell if anybody is on her list. " + SAID;
+    const CALENDAR = "I cannot tell if your calendar works. " + SAID;
+    const RIGHT = "I cannot tell if Right now works. " + SAID;
+    const WHICH_PC = "I cannot tell which PC is online. " + SAID;
+    const aPage = { status: 200, contentType: "text/html; charset=utf-8", body: "<!doctype html><html><body><h1>Please wait, the server is waking up</h1>" + "<p>This page is not data.</p>".repeat(40) + "</body></html>" };   // OK, but not JSON
+    const asJson = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    const LINE_IDS = ["server", "token", "ai", "database", "voice", "face", "voiceid", "leftbehind", "forgetq", "calendar", "rightnow", "pc", "mic", "cam", "listen"];
+    const FOUR = { ai: AI, database: DATABASE, face: FACE, voiceid: VOICE_ID };
+    const finished = (page) => until(() => page.evaluate(() => { const b = document.getElementById("checkRun"); return !!b && !b.disabled && document.querySelectorAll("#checkList .check-row").length === 15 && !document.querySelector('#checkList [data-state="wait"]'); }), 120000, 300);
+    const lineOf = (page, id) => page.$eval('#checkList [data-check="' + id + '"]', (e) => ({ state: e.dataset.state, say: e.querySelector(".check-say").textContent, fix: (e.querySelector(".check-fix") || { textContent: "" }).textContent.replace(/^What to do: /, "") }));
+    const allLines = async (page) => { const out = {}; for (const id of LINE_IDS) out[id] = await lineOf(page, id); return out; };
+    const computer = (x) => /Cannot read propert|undefined|\[object|is not valid JSON|Unexpected token/.test(x);
+    const problemsIn = (t) => { const m = /(\d+) problems?/.exec(t); return m ? Number(m[1]) : 0; };
+
+    const person = await makePerson("QA Check lines two");
+    const { page, ctx } = await openPage(browser, DESKTOP);
+    await go(page, "settings");
+    await page.setRequestInterception(true);
+    const answer = {};   // "METHOD /path" -> "page" (OK, but not JSON), a function that makes the JSON, or { respond: {...} } (the exact answer). Anything else goes on to the real test server.
+    const sent = [];
+    const WATCHED = ["/health", "/ready", "/v1/tts", "/v1/providers/", "/v1/right-now", "/v1/identity/", "/v1/calendar/", "/v1/devices", "/v1/remote/"];
+    page.on("request", (r) => {
+      const u = new URL(r.url()).pathname, key = r.method() + " " + u;
+      if (WATCHED.some((w) => u === w || u.startsWith(w))) sent.push(key);
+      const a = answer[key];
+      if (a === "page") r.respond(aPage);
+      else if (typeof a === "function") r.respond(asJson(a(r)));
+      else if (a && a.respond) r.respond(a.respond);
+      else r.continue();
+    });
+    const runAgain = async () => { await page.evaluate(() => IRAS.check.run()); await finished(page); };
+    const reportNow = () => page.evaluate(() => IRAS.check.report());
+    const clear = () => { for (const k of Object.keys(answer)) delete answer[k]; };
+    const PREVIEW = "GET /v1/identity/people/" + person.person_id + "/forget-preview";
+
+    /* ---- 1. nothing is changed: what the lines say about the real server (the real button, pressed like a person presses it) ---- */
+    await tap(page, "#checkRun");
+    await finished(page);
+    const first = await allLines(page);
+    check("with real answers, AI, Database, Face ID, Voice ID, Left behind and Forget completely do not say \"I cannot tell\" and show no computer message", ["ai", "database", "face", "voiceid", "leftbehind", "forgetq"].every((id) => !first[id].say.includes("I cannot tell") && first[id].say !== SAID && !computer(first[id].say) && !computer(first[id].fix)) && first.forgetq.state === "ok" && /^Asked about \d+ (person|people)\./.test(first.forgetq.say), JSON.stringify(first));
+
+    /* ---- 2. P. AI: the answer of the providers question is a page (Access token reads the same answer, and says its own sentence) ---- */
+    answer["GET /v1/providers/status"] = "page";
+    await runAgain();
+    const a = await allLines(page);
+    const realProviders = await api("GET", "/v1/providers/status");
+    check("AI, when the providers answer is a page, says it cannot tell if an AI is ready, says what to do, and is a Problem", a.ai.state === "fail" && a.ai.say === AI && a.ai.fix === LOGS, JSON.stringify(a.ai));
+    check("...it shows no computer message (before: \"Cannot read properties of null (reading 'providers')\") and no cause nobody checked", !computer(a.ai.say) && !computer(a.ai.fix) && !/No AI provider has a key/.test(a.ai.say), JSON.stringify(a.ai));
+    check("...Access token reads the same answer and says its own sentence; the real server did answer, the page only hid it", a.token.say === TOKEN_SAYS && realProviders && Array.isArray(realProviders.providers), JSON.stringify([a.token, Object.keys(realProviders || {})]));
+
+    /* ---- 3. Q. Database: the answer of /ready is a page ---- */
+    clear();
+    answer["GET /ready"] = "page";
+    await runAgain();
+    const b = await allLines(page);
+    const realReady = await api("GET", "/ready");
+    check("Database, when /ready is a page, says it cannot tell if the database is connected, says what to do, and is a Problem", b.database.state === "fail" && b.database.say === DATABASE && b.database.fix === LOGS, JSON.stringify(b.database));
+    check("...it shows no computer message (before: \"Unexpected token '<' ... is not valid JSON\"), and the real server did answer: the page only hid it", !computer(b.database.say) && !computer(b.database.fix) && realReady && typeof realReady.database === "string", JSON.stringify([b.database, Object.keys(realReady || {})]));
+
+    /* ---- 4. P. Face ID and Voice ID: the identity answer is a page ---- */
+    clear();
+    answer["GET /v1/identity/status"] = "page";
+    await runAgain();
+    const c = await allLines(page);
+    const realIdentity = await api("GET", "/v1/identity/status");
+    check("Face ID and Voice ID, when the identity answer is a page, each say they cannot tell, say what to do, and are Problems", c.face.state === "fail" && c.face.say === FACE && c.face.fix === LOGS && c.voiceid.state === "fail" && c.voiceid.say === VOICE_ID && c.voiceid.fix === LOGS, JSON.stringify([c.face, c.voiceid]));
+    check("...no computer message (before: \"reading 'available'\" and \"reading 'voice'\"), no \"Not available.\", and the real server did answer", ![c.face, c.voiceid].some((x) => computer(x.say) || computer(x.fix) || /Not available|does not know Voice ID/.test(x.say)) && realIdentity && typeof realIdentity.available === "boolean", JSON.stringify([c.face, c.voiceid, Object.keys(realIdentity || {})]));
+    check("...Left behind and Forget completely have their own questions, and are not touched", c.leftbehind.state === first.leftbehind.state && c.forgetq.state === first.forgetq.state, JSON.stringify([c.leftbehind, c.forgetq]));
+
+    /* ---- 5. JSON that is a list, not an object (a list passed the old check): the same sentences, and the made-up causes are gone ---- */
+    clear();
+    answer["GET /v1/providers/status"] = () => [];
+    answer["GET /ready"] = () => [];
+    answer["GET /v1/identity/status"] = () => [];
+    answer["GET /v1/identity/leftovers"] = () => [];
+    answer[PREVIEW] = () => [];
+    await runAgain();
+    const d = await allLines(page);
+    const dReport = await reportNow();
+    check("AI, Database, Face ID and Voice ID say the same when each answer is a list", Object.keys(FOUR).every((id) => d[id].state === "fail" && d[id].say === FOUR[id] && d[id].fix === LOGS), JSON.stringify(Object.keys(FOUR).map((id) => d[id])));
+    check("...and none of the made-up causes is said (\"No AI provider has a key\", \"No database is set\", \"Not available.\", \"does not know Voice ID yet\")", !/No AI provider has a key|No database is set|Not available\.|does not know Voice ID yet/.test(dReport), dReport);
+    check("Left behind says the bare sentence for a list (before: \"Only old reminder notices are left: .\")", d.leftbehind.state === "fail" && d.leftbehind.say === SAID && d.leftbehind.fix === LOGS && !/Only old reminder/.test(dReport), JSON.stringify(d.leftbehind));
+    check("a person's own answer that is a list is a Problem and is never an OK (before: \"would delete, all together: nothing but their names\")", d.forgetq.state === "fail" && d.forgetq.say === SAID && d.forgetq.fix === LOGS && !/nothing but their names/.test(dReport), JSON.stringify(d.forgetq));
+    check("...no computer message anywhere in the report", !computer(dReport), dReport);
+
+    /* ---- 6. answers that can be read, and are true: what they said before ---- */
+    clear();
+    answer["GET /v1/providers/status"] = () => ({ providers: [{ name: "Gemini", ready: true }], configured_count: 1, available_count: 1, active_model: "qa-model" });
+    answer["GET /ready"] = () => ({ database: "postgres", database_ok: true });
+    answer["GET /v1/identity/status"] = () => ({ available: true, models_ready: true, people: 3, voice: { available: true, models_ready: true } });
+    answer["GET /v1/identity/leftovers"] = () => ({ nothing: true });
+    await runAgain();
+    const e = await allLines(page);
+    check("AI says what it said before for an answer that can be read: the provider and the model", e.ai.state === "ok" && e.ai.say === "Gemini is ready (qa-model).", JSON.stringify(e.ai));
+    check("Database, Face ID and Voice ID say what they said before for answers that can be read", e.database.state === "ok" && e.database.say === "Your database (Postgres, for example Supabase) is connected." && e.face.state === "ok" && e.face.say === "Ready. 3 people are known." && e.voiceid.state === "ok" && /^Ready\./.test(e.voiceid.say), JSON.stringify([e.database, e.face, e.voiceid]));
+    check("Left behind says what it said before when nothing is left", e.leftbehind.state === "ok" && e.leftbehind.say === "Nothing is left behind. Everything private she keeps belongs to someone on her list.", JSON.stringify(e.leftbehind));
+
+    /* ---- 7. bad news that can be read is still said: the server says it, so it is true ---- */
+    clear();
+    answer["GET /v1/providers/status"] = () => ({ providers: [], configured_count: 0, available_count: 0 });
+    answer["GET /ready"] = () => ({ database: "sqlite-fallback", database_help: "The password was refused." });
+    answer["GET /v1/identity/status"] = () => ({ available: false, reason: "numpy is missing" });
+    await runAgain();
+    const f = await allLines(page);
+    check("AI says that no provider has a key, when the server says so", f.ai.state === "fail" && f.ai.say === "No AI provider has a key.", JSON.stringify(f.ai));
+    check("Database says that it is using temporary storage, and what the server said about it, when the server says so", f.database.state === "fail" && f.database.say === "The server could not reach your database, so it is using temporary storage." && /The password was refused\./.test(f.database.fix), JSON.stringify(f.database));
+    check("Face ID says that it is not available, and why, and Voice ID says that the server does not know it yet, when the answer says so", f.face.state === "fail" && f.face.say === "Not available. numpy is missing" && f.voiceid.state === "warn" && f.voiceid.say === "The server does not know Voice ID yet.", JSON.stringify([f.face, f.voiceid]));
+
+    /* ---- 8. a page for EVERY question: a wrong address, or Render waking up ---- */
+    clear();
+    for (const k of ["GET /health", "GET /v1/providers/status", "GET /ready", "GET /v1/identity/status", "POST /v1/tts", "GET /v1/identity/leftovers", "GET /v1/identity/people", "GET /v1/calendar/status", "GET /v1/devices", "GET /v1/right-now"]) answer[k] = "page";
+    sent.length = 0;
+    await runAgain();
+    const g = await allLines(page);
+    const gSummary = await innerText(page, "#checkSummary");
+    const gReport = await reportNow();
+    const EVERY = Object.assign({ server: SERVER, token: TOKEN_SAYS, voice: VOICE, forgetq: LIST, calendar: CALENDAR, rightnow: RIGHT, pc: WHICH_PC }, FOUR);
+    check("with a page for every question, all twelve lines of the server say that they cannot tell, with their own words, and are Problems", Object.keys(EVERY).every((id) => g[id].state === "fail" && g[id].say === EVERY[id]) && g.leftbehind.state === "fail" && g.leftbehind.say === SAID, JSON.stringify(g));
+    check("...the browser's own lines stay good (Microphone, Camera, Listening), and the summary counts twelve Problems and starts with the Server line", ["mic", "cam", "listen"].every((id) => g[id].state === first[id].state) && problemsIn(gSummary) === 12 && /Start with: Server\./.test(gSummary), gSummary);
+    check("...the report that Copy report gives has no computer message at all, no token and no address", !computer(gReport) && !gReport.includes(TOKEN) && !/https?:\/\//.test(gReport), gReport);
+    check("...the lines only asked: the only thing sent is the tiny speech request", sent.length > 0 && sent.filter((k) => !k.startsWith("GET ")).every((k) => k === "POST /v1/tts"), JSON.stringify(sent));
+    await shot(page, "check-four-lines-not-json-desktop");
+    await axeRun(page, "Settings: Check everything with a page for every question (desktop)");
+    await page.setViewport({ width: 360, height: 740, deviceScaleFactor: 1, isMobile: false, hasTouch: false });   // not "mobile": switching that makes Chrome reload the page
+    await sleep(400);
+    const fit = await page.evaluate((ids) => {
+      const box = (id) => { const r = document.querySelector('#checkList [data-check="' + id + '"]').getBoundingClientRect(); return { id, left: Math.round(r.left), right: Math.round(r.right) }; };
+      return { boxes: ids.map(box), width: window.innerWidth, page: document.documentElement.scrollWidth };
+    }, LINE_IDS);
+    check("on a 360 px phone all fifteen lines fit inside the screen, and the page does not scroll sideways", fit.boxes.every((x) => x.left >= 0 && x.right <= fit.width + 1) && fit.page <= fit.width + 1, JSON.stringify(fit));
+    await shot(page, "check-four-lines-not-json-phone");
+    await axeRun(page, "Settings: Check everything with a page for every question (360 px phone)");
+    await page.setViewport({ width: DESKTOP.width, height: DESKTOP.height, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
+
+    /* ---- 9. when the pages stop, every line goes back to what it said at the start ---- */
+    clear();
+    await runAgain();
+    const back = await allLines(page);
+    const same = LINE_IDS.filter((id) => id !== "pc" && id !== "server" && back[id].state !== first[id].state);   // (Your PC: the pretend PC of another section is online for only 65 seconds; Server: only its uptime changes)
+    check("when the pages stop, every line says again what it said at the start (the Server line only changes its uptime)", same.length === 0 && back.server.state === first.server.state && FOUR && Object.keys(FOUR).every((id) => back[id].say === first[id].say && back[id].fix === first[id].fix), JSON.stringify({ different: same }));
+    check("nothing was changed on the real server: the person is still on her list", ((await api("GET", "/v1/identity/people")).people || []).some((x) => x.person_id === person.person_id));
     await ctx.close();
   });
 
