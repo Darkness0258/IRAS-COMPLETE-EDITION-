@@ -4321,6 +4321,8 @@ IRAS.closeDialog = closeDialog;
                person's name ("Who is here?" again). One "other" changes nothing:
                when someone else talks at the same time, your own voice can look strange.
      anything else (not sure, too little speech)   nothing changes.
+     unreadable   the server sent a web page (or a list, or nothing she knows). She does not guess "too little speech".
+                  Activity says that she cannot tell, nothing changes, and she waits like after any other server problem.
      Guest mode is never changed by a voice. It stays until you clear it.
 
    She never makes you wait long. If the server has not answered after about 2 seconds
@@ -4357,6 +4359,11 @@ IRAS.closeDialog = closeDialog;
   const STRIKES = 2;         // "nobody I know" this many times in a row before she stops using a name
   const STRIKE_MS = 10 * 60 * 1000;   // ...and an old "nobody I know" is forgotten after this
   const PAUSE_MS = 2 * 60 * 1000;     // after a server problem she does not try again for this long
+
+  const UNREADABLE = "The server answered, but not in a way I can read.";
+  const CANNOT_TELL = "I cannot tell whose voice it was. " + UNREADABLE;
+  const readable = (a) => !!a && typeof a === "object" && !Array.isArray(a);   // IRAS.api gives back null for "OK, but a web page", and in JavaScript a JSON list is an object too
+  const understood = (a) => readable(a) && ("verdict" in a || "heard" in a || "match" in a);   // the server always says one of these (an older one: heard and match); a page, a list or {} says none
 
   const AC = window.AudioContext || window.webkitAudioContext;
   const ua = () => String(navigator.userAgent || "");
@@ -4539,6 +4546,7 @@ IRAS.closeDialog = closeDialog;
         const small = await to16k(samples, my.rate);
         const audio = await dataUrl(wavBlob(small || samples, small ? 16000 : my.rate));
         answer = await IRAS.api("/v1/identity/voice/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ audio }) });
+        if (!understood(answer)) throw new Error(CANNOT_TELL);   // a page is not "too little speech": she says that she cannot tell, and waits like after any server problem
       } catch (err) { problem(err); return; }
       outcome(answer, my, Math.round(performance.now() - t0));
     })();
@@ -7163,6 +7171,9 @@ IRAS.closeDialog = closeDialog;
      - A guest stays until you clear it. She never forgets a guest on her own,
        because that would quietly hand a visitor your private things.
 
+   The pop-up asks the server who she knows. If the server sends a web page (or anything else she cannot read), it says that it
+   cannot tell. It never says that she knows nobody, because nobody said that.
+
    The chat sends only a person id (or "guest"). The server looks the name up itself,
    and only for a person it already knows.
 
@@ -7177,6 +7188,9 @@ IRAS.closeDialog = closeDialog;
   const HOLD = 30 * 60 * 1000;          // a recognised person is kept this long
   const ICON = { face: "scan-face", voice: "audio-lines", chosen: "user" };
   const HOW = { face: "face", voice: "voice", chosen: "picked" };
+  const UNREADABLE = "The server answered, but not in a way I can read.";
+  const CANNOT_LIST = "I cannot tell who she knows. " + UNREADABLE + " Try again.";
+  const readable = (a) => !!a && typeof a === "object" && !Array.isArray(a);   // IRAS.api gives back null for "OK, but a web page", and in JavaScript a JSON list is an object too
   let state = read();
   let people = [];
 
@@ -7257,7 +7271,8 @@ IRAS.closeDialog = closeDialog;
     IRAS.openDialog($("#whoDlg"));
     try {
       const r = await IRAS.api("/v1/identity/people");
-      people = (r && r.people) || [];
+      if (!readable(r) || !Array.isArray(r.people)) { people = []; drawList(CANNOT_LIST); return; }   // a page, a list or {} is not "nobody": she cannot tell
+      people = r.people;
       drawList(people.length ? "" : "She does not know anyone yet. Teach her a face or a voice on the Identity screen.");
     } catch (e) {
       people = [];

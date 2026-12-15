@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 /* ==========================================================================
-   Browser test: each person's own memory, calendar and reminders, how she talks to each person, forgetting a person completely, and cleaning up what people forgotten before left behind, and the PC screen when the server answers pages that are not JSON.
+   Browser test: each person's own memory, calendar and reminders, how she talks to each person, forgetting a person completely, and cleaning up what people forgotten before left behind, and the PC screen when the server answers pages that are not JSON, and the voice check and the Who window with the same pages.
 
    It opens the real page in a real Chrome (puppeteer-core with @sparticuz/chromium),
    against the test server in qa/test_server.py, and checks the Memory, Identity and
@@ -259,21 +259,33 @@ function parseWav(url) {   // what the server would receive: a 16-bit mono WAV i
   return { ch, rate, bits, seconds: bytes / (rate * ch * (bits / 8)), peak, bytes: b.length };
 }
 
+/* An answer of "OK" that is a web page, not JSON (a sleeping server, a wrong address). */
+const A_WEB_PAGE = { status: 200, contentType: "text/html; charset=utf-8", body: "<!doctype html><html><head><title>Please wait</title></head><body><h1>Your service is waking up</h1></body></html>" };
+
 /* Watches the voice-check call and the chat call of one page, and answers them from a script.
-   The list of people comes from the test (with how many voices each has). Everything else goes to the real server. */
+   The list of people comes from the test (with how many voices each has). Everything else goes to the real server.
+   plan.verify holds the answers of the voice check: { body, delay }, or { page: true } for a web page that is not JSON.
+   now.people says what the list of people is: "list" (the real list), "empty" ({ people: [] }), "array" (a bare JSON list of people),
+   "object" ({}) or "page" (a web page that is not JSON). */
 async function watchVoice(page, people) {
   const seen = { verify: [], chat: [] };
-  const plan = { verify: [] };   // answers, used one by one: { body, delay }
+  const plan = { verify: [] };   // answers, used one by one: { body, delay }, or { page: true }
+  const now = { people: "list" };
   await page.setRequestInterception(true);
   page.on("request", async (r) => {
     const p = new URL(r.url()).pathname;
-    if (r.method() === "GET" && p === "/v1/identity/people") return r.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ people }) });
+    if (r.method() === "GET" && p === "/v1/identity/people") {
+      if (now.people === "page") return r.respond(A_WEB_PAGE);
+      const body = now.people === "array" ? people : now.people === "object" ? {} : now.people === "empty" ? { people: [] } : { people };
+      return r.respond({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    }
     if (r.method() === "POST" && p === "/v1/identity/voice/verify") {
       const body = JSON.parse(r.postData() || "{}");
       body._auth = /^Bearer .+/.test(String(r.headers().authorization || ""));
       seen.verify.push(body);
       const next = plan.verify.shift() || { body: { heard: false, match: null, closest: null, speech: 0, seconds: 0, verdict: "unheard", message: "no answer planned" } };
       if (next.delay) await sleep(next.delay);
+      if (next.page) return r.respond(A_WEB_PAGE);
       return r.respond({ status: 200, contentType: "application/json", body: JSON.stringify(next.body) });
     }
     if (r.method() === "POST" && p === "/v1/chat/stream") {
@@ -290,7 +302,7 @@ async function watchVoice(page, people) {
     return page.evaluate((n, count) => IRAS.people.all().length === count && IRAS.people.all().reduce((a, x) => a + x.voices, 0) === n, voices, people.length);
   }, 10000, 150);
   if (!got) throw new Error("the page never received the scripted list of people");
-  return { seen, plan };
+  return { seen, plan, now };
 }
 
 /* Records the chat messages one page sends and answers each with an empty reply. Everything else goes to the real server. */
@@ -2473,6 +2485,109 @@ async function voiceTurn(page, kit, o = {}) {
     await axeRun(page, "Settings (360px)");
     await page.evaluate(() => document.querySelector("#setAutoWho").click());
     check("a person can switch it on", await page.evaluate(() => IRAS.autoid.enabled() === true && IRAS.settings.autoWho === true));
+    await ctx.close();
+  });
+
+  /* ------------------ Voice check and Who is here: two places that said something false for pages that are not JSON (update 21) */
+  await section("Voice check and Who is here: two places that said something false for pages that are not JSON", async () => {
+    carol = carol || (await makePerson("QA Carol"));
+    const SAID = "The server answered, but not in a way I can read.";
+    const CANNOT_TELL = "I cannot tell whose voice it was. " + SAID;
+    const CANNOT_LIST = "I cannot tell who she knows. " + SAID + " Try again.";
+    const COMPUTER = /Cannot read properties|reading '|Cannot use 'in'|is not valid JSON|Unexpected token|\[object|undefined|null/;
+    const { page, ctx } = await openPage(browser, DESKTOP, "light", null, false, [watchedMic, fakeSpeech]);
+    const kit = await watchVoice(page, voicePeople());
+    const state = () => page.evaluate(() => IRAS.autoid.state());
+    const hint = () => page.evaluate(() => IRAS.autoid.hint());
+    const activity = () => page.evaluate(() => IRAS.audit.items.filter((i) => /who is speaking/.test(i.title)).map((i) => ({ status: i.status, title: i.title, detail: i.detail })));
+    /* The switch in Settings (off, then on) ends the two minutes of waiting, so one page can try one answer after the other. */
+    const waitNoMore = async () => {
+      await go(page, "settings");
+      await page.evaluate(() => { const c = document.querySelector("#setAutoWho"); c.click(); c.click(); });
+      await go(page, "home");
+      await until(async () => (await state()).available.ok === true, 4000, 100);
+    };
+
+    /* ---- H. the voice check gets a web page ---- */
+    await nobody(page);
+    let t = await voiceTurn(page, kit, { answers: [{ page: true }] });
+    let lines = await activity();
+    check("a web page for the voice check: Activity gets one Problem line that says she cannot tell", lines.length === 1 && lines[0].status === "failed" && lines[0].title === "Could not check who is speaking" && lines[0].detail === CANNOT_TELL, JSON.stringify(lines));
+    check("it does not say \"Too little speech to tell\", and it shows no computer message", !lines.some((x) => /Too little speech/.test(x.detail) || COMPUTER.test(x.detail)), JSON.stringify(lines));
+    check("she asked the server once, and the chat was not held up for long", !!t.sent && t.asked === 1 && t.waited < 2500, JSON.stringify({ sent: !!t.sent, asked: t.asked, waited: t.waited }));
+    const who1 = await whoNow(page);
+    check("nothing changed: nobody was picked, and the chat went out with no name", who1 === null && !!t.chat && !t.chat.speaker, JSON.stringify({ who: who1, speaker: t.chat && t.chat.speaker }));
+    let st = await state();
+    check("nothing is kept as \"found\"", st.last === null, JSON.stringify(st.last));
+    check("she waits like after any other server problem, and Settings says why", st.available.ok === false && st.available.why.includes(SAID) && (await hint()).includes(SAID), JSON.stringify(st.available));
+    t = await voiceTurn(page, kit, { answers: [{ page: true }] });
+    check("while she waits she does not record and does not ask again, and the chat is not held up", !!t.sent && t.asked === 0 && t.gum === 0 && (await activity()).length === 1, JSON.stringify({ asked: t.asked, gum: t.gum }));
+
+    await waitNoMore();
+    t = await voiceTurn(page, kit, { answers: [{ page: true }], talkMs: 4800 });
+    lines = await activity();
+    check("a web page while you are still talking: she asks once, and not again at the end (before update 21 she asked twice)", !!t.sent && t.whileTalking === 1 && t.asked === 1 && lines.length === 2 && lines.every((x) => x.status === "failed" && x.detail === CANNOT_TELL), JSON.stringify({ whileTalking: t.whileTalking, asked: t.asked, lines }));
+
+    for (const [label, body] of [["a JSON list", []], ["a JSON object with none of the fields", {}]]) {
+      await waitNoMore();
+      const before = (await activity()).length;
+      t = await voiceTurn(page, kit, { answers: [{ body }] });
+      lines = await activity();
+      check(label + " for the voice check says the same, in one line", !!t.sent && t.asked === 1 && lines.length === before + 1 && lines.every((x) => x.status === "failed" && x.detail === CANNOT_TELL), JSON.stringify({ asked: t.asked, lines }));
+    }
+
+    await waitNoMore();
+    t = await voiceTurn(page, kit, { answer: answerFor("match", alice, 0.83) });
+    await until(async () => ((await whoNow(page)) || {}).id === alice.person_id, 4000);
+    const who2 = await whoNow(page);
+    lines = await activity();
+    check("when the waiting is over, an answer she can read works as before: Alice, by voice, and the line says what she heard", !!who2 && who2.id === alice.person_id && who2.via === "voice" && lines.some((x) => x.status === "done" && x.detail === "It sounded like QA Alice (83% sure)."), JSON.stringify({ who: who2, lines }));
+    check("she is ready again, and no microphone is left open", (await state()).available.ok === true && (await page.evaluate(() => window.__streams.every((s) => s.getTracks().every((x) => x.readyState === "ended")) && !IRAS.autoid.state().recording)));
+    await nobody(page);
+
+    /* ---- N. the "Who are you?" window gets a web page for the people she knows ---- */
+    await go(page, "home");
+    const openWho = async () => {
+      await page.evaluate(() => document.querySelector("[data-who] .who-pill").click());
+      await until(() => page.evaluate(() => document.querySelector("#whoDlg").open === true), 4000);
+      await until(() => page.evaluate(() => !/^Looking for/.test(document.querySelector("#whoNote").textContent)), 6000, 100);
+    };
+    const closeWho = async () => {
+      await page.evaluate(() => document.querySelector("#whoClose").click());
+      await until(() => page.evaluate(() => !document.querySelector("#whoDlg").open), 4000);
+    };
+    const whoWindow = () => page.evaluate(() => ({
+      note: document.querySelector("#whoNote").textContent.trim(),
+      names: Array.from(document.querySelectorAll("#whoPeople li")).map((l) => l.innerText.replace(/\s+/g, " ").trim()),
+    }));
+
+    kit.now.people = "page";
+    await openWho();
+    let d = await whoWindow();
+    check("a web page for the people she knows: the window says that it cannot tell", d.note === CANNOT_LIST, JSON.stringify(d));
+    check("it does not say that she knows nobody, it lists no names, and it shows no computer message", !/does not know anyone/.test(d.note) && d.names.length === 0 && !COMPUTER.test(d.note), JSON.stringify(d));
+    check("the fixed buttons are still there (a guest, nobody in particular, check my face or voice)", await page.evaluate(() => ["#whoGuest", "#whoDlg [data-clear]", "#whoDlg [data-recognise]"].every((s) => { const b = document.querySelector(s); return !!b && !b.disabled; })));
+    await shot(page, "who-window-not-json");
+    await axeRun(page, "the Who window when the list of people is a web page");
+    for (const [shape, label] of [["array", "a JSON list (this one even holds people)"], ["object", "a JSON object with none of the fields"]]) {
+      await closeWho();
+      kit.now.people = shape;
+      await openWho();
+      d = await whoWindow();
+      check(label + " for the people she knows says the same, with no names", d.note === CANNOT_LIST && d.names.length === 0, JSON.stringify(d));
+    }
+    await closeWho();
+    kit.now.people = "empty";
+    await openWho();
+    d = await whoWindow();
+    check("a list that was read and is empty still says that she does not know anyone yet (that is true)", d.note === "She does not know anyone yet. Teach her a face or a voice on the Identity screen." && d.names.length === 0, JSON.stringify(d));
+    await closeWho();
+    kit.now.people = "list";
+    await openWho();
+    d = await whoWindow();
+    const all = d.names.join(" | ");
+    check("the next good answer brings the names back, and the note is empty", d.note === "" && d.names.length === 3 && /QA Alice/.test(all) && /QA Bob/.test(all) && /QA Carol/.test(all), JSON.stringify(d));
+    await closeWho();
     await ctx.close();
   });
 

@@ -9,6 +9,9 @@
      - A guest stays until you clear it. She never forgets a guest on her own,
        because that would quietly hand a visitor your private things.
 
+   The pop-up asks the server who she knows. If the server sends a web page (or anything else she cannot read), it says that it
+   cannot tell. It never says that she knows nobody, because nobody said that.
+
    The chat sends only a person id (or "guest"). The server looks the name up itself,
    and only for a person it already knows.
 
@@ -23,6 +26,9 @@
   const HOLD = 30 * 60 * 1000;          // a recognised person is kept this long
   const ICON = { face: "scan-face", voice: "audio-lines", chosen: "user" };
   const HOW = { face: "face", voice: "voice", chosen: "picked" };
+  const UNREADABLE = "The server answered, but not in a way I can read.";
+  const CANNOT_LIST = "I cannot tell who she knows. " + UNREADABLE + " Try again.";
+  const readable = (a) => !!a && typeof a === "object" && !Array.isArray(a);   // IRAS.api gives back null for "OK, but a web page", and in JavaScript a JSON list is an object too
   let state = read();
   let people = [];
 
@@ -103,7 +109,8 @@
     IRAS.openDialog($("#whoDlg"));
     try {
       const r = await IRAS.api("/v1/identity/people");
-      people = (r && r.people) || [];
+      if (!readable(r) || !Array.isArray(r.people)) { people = []; drawList(CANNOT_LIST); return; }   // a page, a list or {} is not "nobody": she cannot tell
+      people = r.people;
       drawList(people.length ? "" : "She does not know anyone yet. Teach her a face or a voice on the Identity screen.");
     } catch (e) {
       people = [];

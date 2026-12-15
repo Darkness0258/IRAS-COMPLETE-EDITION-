@@ -15,6 +15,8 @@
                person's name ("Who is here?" again). One "other" changes nothing:
                when someone else talks at the same time, your own voice can look strange.
      anything else (not sure, too little speech)   nothing changes.
+     unreadable   the server sent a web page (or a list, or nothing she knows). She does not guess "too little speech".
+                  Activity says that she cannot tell, nothing changes, and she waits like after any other server problem.
      Guest mode is never changed by a voice. It stays until you clear it.
 
    She never makes you wait long. If the server has not answered after about 2 seconds
@@ -51,6 +53,11 @@
   const STRIKES = 2;         // "nobody I know" this many times in a row before she stops using a name
   const STRIKE_MS = 10 * 60 * 1000;   // ...and an old "nobody I know" is forgotten after this
   const PAUSE_MS = 2 * 60 * 1000;     // after a server problem she does not try again for this long
+
+  const UNREADABLE = "The server answered, but not in a way I can read.";
+  const CANNOT_TELL = "I cannot tell whose voice it was. " + UNREADABLE;
+  const readable = (a) => !!a && typeof a === "object" && !Array.isArray(a);   // IRAS.api gives back null for "OK, but a web page", and in JavaScript a JSON list is an object too
+  const understood = (a) => readable(a) && ("verdict" in a || "heard" in a || "match" in a);   // the server always says one of these (an older one: heard and match); a page, a list or {} says none
 
   const AC = window.AudioContext || window.webkitAudioContext;
   const ua = () => String(navigator.userAgent || "");
@@ -233,6 +240,7 @@
         const small = await to16k(samples, my.rate);
         const audio = await dataUrl(wavBlob(small || samples, small ? 16000 : my.rate));
         answer = await IRAS.api("/v1/identity/voice/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ audio }) });
+        if (!understood(answer)) throw new Error(CANNOT_TELL);   // a page is not "too little speech": she says that she cannot tell, and waits like after any server problem
       } catch (err) { problem(err); return; }
       outcome(answer, my, Math.round(performance.now() - t0));
     })();
