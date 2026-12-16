@@ -5530,6 +5530,7 @@ IRAS.closeDialog = closeDialog;
   ];
   const runList = $("#runList");
   let sched = [], goals = [], mons = [], lastSig = "", visible = false;
+  let unread = { routines: false, goals: false, watching: false }, calUnread = false;   // true: the last answer could not be read, so that list says so
 
   const low = (v) => String(v == null ? "" : v).toLowerCase();
   const stateOf = (x) => {
@@ -5543,6 +5544,17 @@ IRAS.closeDialog = closeDialog;
   const when = (iso) => { const t = Date.parse(iso); return t ? fmtTime(t) : "not yet"; };
   const err = (e, what) => toast(what + " " + (e.message || ""), { icon: "cloud-off", timeout: 8000 });
   const empty = (t, s) => `<div class="empty surface">${icon("workflow")}<strong>${t}</strong><span>${s}</span></div>`;
+
+  /* The server can answer "OK" with something she cannot read: a web page (a sleeping server, a wrong address), a JSON list or {}.
+     That is not "nothing yet" and it is not "cannot reach your server": she says that she cannot tell. */
+  const UNREADABLE = "The server answered, but not in a way I can read.";
+  const readable = (a) => !!a && typeof a === "object" && !Array.isArray(a);   // IRAS.api gives back null for "OK, but a web page", and in JavaScript a JSON list is an object too
+  const rowsOf = (a, key) => (readable(a) && Array.isArray(a[key]) ? a[key] : null);   // the list the server always sends, or null: she cannot read this answer
+  const cannotTell = (what) => "I cannot tell " + what + ".";
+  const CANNOT_ROUTINES = cannotTell("which routines she has") + " " + UNREADABLE;
+  const CANNOT_GOALS = cannotTell("which goals she has") + " " + UNREADABLE;
+  const CANNOT_WATCHING = cannotTell("what she is watching") + " " + UNREADABLE;
+  const CANNOT_CALENDAR = cannotTell("what is in your calendar") + " " + UNREADABLE;
 
   /* ---------- whose it is ---------- */
   const REMINDER = /^\[reminder(?::([A-Za-z0-9_-]{1,64}))?\][ \t]*/i;   // "[reminder] text", or "[reminder:<person id>] text"
@@ -5595,7 +5607,8 @@ IRAS.closeDialog = closeDialog;
   }
   async function pullRuns() {
     try {
-      const list = (await IRAS.api("/v1/orchestration/runs?limit=15")).runs || [];
+      const list = rowsOf(await IRAS.api("/v1/orchestration/runs?limit=15"), "runs");
+      if (!list) { runList.innerHTML = empty(cannotTell("what she is working on"), UNREADABLE); lastSig = ""; return; }   // not "No runs yet", and not "Cannot reach your server": the server did answer
       const sig = JSON.stringify(list);
       if (sig === lastSig) return;
       lastSig = sig;
@@ -5609,16 +5622,16 @@ IRAS.closeDialog = closeDialog;
   const none = (t) => `<p class="muted" style="padding:12px">${t}</p>`;
 
   function renderSide() {
-    put($("#routineList"), sched.length ? sched.map((j) => {
+    put($("#routineList"), unread.routines ? none(CANNOT_ROUTINES) : sched.length ? sched.map((j) => {
       const on = j.enabled && !j.paused, s = j.interval_seconds, rem = reminderOf(j.prompt);
       const every = s ? "Every " + (s >= 3600 ? Math.round(s / 360) / 10 + " h" : Math.max(1, Math.round(s / 60)) + " min") : "Once";
       return `<div class="routine${on ? "" : " is-off"}"><div><div class="rt-name">${esc(j.name)}</div><div class="rt-desc">${esc(rem ? "Reminder: " + rem.text : j.prompt)}</div></div><div class="rt-actions">${del("data-del-job", j.job_id, j.name)}${sw("data-job", j.job_id, j.name, on)}</div><div class="rt-meta"><span>${icon("clock", "i-sm")}${every}</span><span>${icon("history", "i-sm")}Last: ${esc(j.last_run ? when(j.last_run) : "not yet")}</span>${rem ? tag(rem.owner, "For " + (rem.owner ? whoName(rem.owner) : "everyone")) : ""}</div></div>`;
     }).join("") : none("Nothing yet. Add a routine and she does it on her own."));
-    put($("#goalList"), goals.length ? goals.map((g) => {
+    put($("#goalList"), unread.goals ? none(CANNOT_GOALS) : goals.length ? goals.map((g) => {
       const pr = Number(g.progress) || 0, pc = Math.round(pr <= 1 ? pr * 100 : pr);
       return `<div class="routine"><div><div class="rt-name">${esc(g.title)}</div><div class="rt-desc">${esc(g.level || "goal")}, ${pc}% done</div></div></div>`;
     }).join("") : none("No goals yet. Add one and she works toward it."));
-    put($("#monitorList"), mons.length ? mons.map((m) => {
+    put($("#monitorList"), unread.watching ? none(CANNOT_WATCHING) : mons.length ? mons.map((m) => {
       const on = m.enabled !== false && !m.paused;
       const health = m.last_healthy == null ? "not checked yet" : m.last_healthy ? "healthy" : "problem: " + String(m.last_error || "no answer").slice(0, 60);
       return `<div class="routine${on ? "" : " is-off"}"><div><div class="rt-name">${esc(m.name)}</div><div class="rt-desc">${esc(m.kind || "website")}, ${esc(health)}</div></div><div class="rt-actions"><button type="button" class="btn-icon sm" data-check-mon="${esc(m.monitor_id)}" aria-label="Check ${esc(m.name)} now" title="Check now">${icon("play", "i-sm")}</button>${del("data-del-mon", m.monitor_id, m.name)}${sw("data-mon", m.monitor_id, m.name, on)}</div></div>`;
@@ -5628,8 +5641,8 @@ IRAS.closeDialog = closeDialog;
     const today = audit.items.filter((i) => i.ts >= start.getTime()).length;
     const waiting = audit.items.filter((i) => i.status === "waiting").length;
     $("#agentStats").innerHTML = [
-      ["Routines on", `${on}`, `of ${sched.length} set up`, "repeat-2"],
-      ["Watching", `${mons.filter((m) => m.enabled !== false && !m.paused).length}`, `of ${mons.length} sites`, "list-checks"],
+      ["Routines on", unread.routines ? "?" : `${on}`, unread.routines ? "I cannot tell" : `of ${sched.length} set up`, "repeat-2"],
+      ["Watching", unread.watching ? "?" : `${mons.filter((m) => m.enabled !== false && !m.paused).length}`, unread.watching ? "I cannot tell" : `of ${mons.length} sites`, "list-checks"],
       ["Actions today", `${today}`, "all in Activity", "history"],
       ["Waiting for you", `${waiting}`, waiting ? "open the approval to decide" : "nothing needs you", "shield"],
     ].map(([l, n, sub, ic]) => `<div class="stat"><div class="stat-label">${icon(ic, "i-sm")}${l}</div><div class="stat-num num">${n}</div><div class="stat-sub">${sub}</div></div>`).join("");
@@ -5637,7 +5650,11 @@ IRAS.closeDialog = closeDialog;
   async function pullSide() {
     try {
       const [a, b, c] = await Promise.all([IRAS.api("/v1/v5/schedules"), IRAS.api("/v1/v5/goals"), IRAS.api("/v1/v5/monitors")]);
-      sched = (a.schedules || []).filter((j) => !(reminderOf(j.prompt) && !j.enabled)); goals = b.goals || []; mons = c.monitors || [];
+      const rs = rowsOf(a, "schedules"), rg = rowsOf(b, "goals"), rm = rowsOf(c, "monitors");   // each list on its own: one that cannot be read does not hide the others
+      unread = { routines: !rs, goals: !rg, watching: !rm };
+      if (rs) sched = rs.filter((j) => !(reminderOf(j.prompt) && !j.enabled));
+      if (rg) goals = rg;
+      if (rm) mons = rm;
     } catch (e) { /* the lists keep what they had */ }
     renderSide();
   }
@@ -5651,6 +5668,7 @@ IRAS.closeDialog = closeDialog;
   };
   function renderCal() {
     const el = $("#calendarList");
+    if (calUnread) { put(el, none(CANNOT_CALENDAR)); return; }
     if (cal.reason) { put(el, none(esc(cal.reason))); return; }
     if (!cal.feeds.length) { put(el, none("No calendar yet. Add your private iCal link and she reminds you before each event, out loud.")); return; }
     const owned = cal.feeds.some((f) => f.owner) || cal.events.some((e) => e.owner);   // say whose events they are once there is more than one owner
@@ -5671,7 +5689,9 @@ IRAS.closeDialog = closeDialog;
   async function pullCal() {
     try {
       const [s, e] = await Promise.all([IRAS.api("/v1/calendar/status"), IRAS.api("/v1/calendar/events?days=7")]);
-      cal = { feeds: s.feeds || [], events: e.events || [], reason: s.available === false ? s.reason : "" };
+      const feeds = rowsOf(s, "feeds"), events = rowsOf(e, "events");
+      calUnread = !feeds || !events;   // a page, a list or {} is not "No calendar yet"
+      if (!calUnread) cal = { feeds, events, reason: s.available === false ? s.reason : "" };
       renderCal();
     } catch (x) { /* an older server has no calendar yet: keep what is shown */ }
   }

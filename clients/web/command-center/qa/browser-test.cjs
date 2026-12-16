@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 /* ==========================================================================
-   Browser test: each person's own memory, calendar and reminders, how she talks to each person, forgetting a person completely, and cleaning up what people forgotten before left behind, and the PC screen when the server answers pages that are not JSON, and the voice check and the Who window with the same pages.
+   Browser test: each person's own memory, calendar and reminders, how she talks to each person, forgetting a person completely, and cleaning up what people forgotten before left behind, and the PC screen when the server answers pages that are not JSON, and the voice check and the Who window with the same pages, and the lists and the runs on the Agents screen with the same pages.
 
    It opens the real page in a real Chrome (puppeteer-core with @sparticuz/chromium),
    against the test server in qa/test_server.py, and checks the Memory, Identity and
@@ -303,6 +303,42 @@ async function watchVoice(page, people) {
   }, 10000, 150);
   if (!got) throw new Error("the page never received the scripted list of people");
   return { seen, plan, now };
+}
+
+/* Watches the six answers that fill the Agents screen (the runs, the routines, the goals, the sites she watches, and the two calendar answers)
+   and answers them from a script. Everything else goes to the real server.
+   now.mode says what they get: "real" (the real server), "scripted" (good answers made by this test), "page" (a web page that is not JSON),
+   "array" (a bare JSON list that even holds the items), "object" ({}), "empty" (answers that can be read, and hold nothing) or "error" (a 503).
+   now.only gives one address a mode of its own, for example { "/v1/v5/schedules": "page" }. kit.asked lists the addresses she asked, in order. */
+const AGENT_KEYS = { "/v1/orchestration/runs": "runs", "/v1/v5/schedules": "schedules", "/v1/v5/goals": "goals", "/v1/v5/monitors": "monitors", "/v1/calendar/status": "feeds", "/v1/calendar/events": "events" };
+async function watchAgents(page) {
+  const now = { mode: "real", only: {} }, asked = [];
+  const good = () => ({
+    "/v1/orchestration/runs": { runs: [{ run_id: "qa_run_1", objective: "QA tidy the notes", status: "running", created_at: new Date().toISOString(), tasks: [{ title: "Read the notes", status: "done" }] }] },
+    "/v1/v5/schedules": { schedules: [{ job_id: "qa_job_1", name: "QA morning mail", prompt: "Check my email", enabled: true, paused: false, interval_seconds: 3600, last_run: "" }] },
+    "/v1/v5/goals": { goals: [{ item_id: "qa_goal_1", title: "QA learn Urdu", level: "goal", progress: 0.5 }] },
+    "/v1/v5/monitors": { monitors: [{ monitor_id: "qa_mon_1", name: "qa.example.org", kind: "website", enabled: true, last_healthy: true }] },
+    "/v1/calendar/status": { available: true, reason: "", feeds: [{ feed_id: "qa_feed_1", name: "QA work", host: "calendar.example.org", lead_minutes: 10, owner: "" }] },
+    "/v1/calendar/events": { events: [{ title: "QA standup", start: new Date(Date.now() + 3600e3).toISOString(), all_day: false, owner: "", location: "" }], problems: [] },
+  });
+  const nothing = {   // what a server that has nothing yet answers
+    "/v1/orchestration/runs": { runs: [] }, "/v1/v5/schedules": { schedules: [] }, "/v1/v5/goals": { goals: [] }, "/v1/v5/monitors": { monitors: [] },
+    "/v1/calendar/status": { available: true, reason: "", feeds: [] }, "/v1/calendar/events": { events: [], problems: [] },
+  };
+  const fixed = good();   // made once: the same answers every time, so "the same runs as before" is true to the letter
+  await page.setRequestInterception(true);
+  page.on("request", (r) => {
+    const p = new URL(r.url()).pathname;
+    if (r.method() !== "GET" || !AGENT_KEYS[p]) return r.continue();
+    asked.push(p);
+    const mode = now.only[p] || now.mode;
+    if (mode === "real") return r.continue();
+    if (mode === "page") return r.respond(A_WEB_PAGE);
+    if (mode === "error") return r.respond({ status: 503, contentType: "application/json", body: "{}" });
+    const body = mode === "array" ? fixed[p][AGENT_KEYS[p]] : mode === "object" ? {} : mode === "empty" ? nothing[p] : fixed[p];
+    return r.respond({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  });
+  return { now, asked };
 }
 
 /* Records the chat messages one page sends and answers each with an empty reply. Everything else goes to the real server. */
@@ -2588,6 +2624,123 @@ async function voiceTurn(page, kit, o = {}) {
     const all = d.names.join(" | ");
     check("the next good answer brings the names back, and the note is empty", d.note === "" && d.names.length === 3 && /QA Alice/.test(all) && /QA Bob/.test(all) && /QA Carol/.test(all), JSON.stringify(d));
     await closeWho();
+    await ctx.close();
+  });
+
+  /* ------------------ Agents screen: the lists and the runs said something false for pages that are not JSON (update 22) */
+  await section("Agents screen: the lists and the runs when the server answers pages that are not JSON", async () => {
+    const SAID = "The server answered, but not in a way I can read.";
+    const CANNOT = {
+      runs: "I cannot tell what she is working on. " + SAID,
+      routines: "I cannot tell which routines she has. " + SAID,
+      goals: "I cannot tell which goals she has. " + SAID,
+      watching: "I cannot tell what she is watching. " + SAID,
+      calendar: "I cannot tell what is in your calendar. " + SAID,
+    };
+    const KINDS = Object.keys(CANNOT);
+    const COMPUTER = /Cannot read properties|reading '|Cannot use 'in'|is not valid JSON|Unexpected token|\[object|undefined|null/;
+    const FALSE_NOTHING = /No runs yet|Nothing yet\.|No goals yet|Nothing watched yet|No calendar yet|Cannot reach your server/;
+    const { page, ctx } = await openPage(browser, DESKTOP);
+    const kit = await watchAgents(page);
+    /* Something real for the real server to hand over at the end (the final clean-up also removes anything named QA). */
+    await api("POST", "/v1/v5/schedules", { name: "QA list check routine", prompt: "QA say hello", interval_seconds: 3600 });
+    const realFeed = await api("POST", "/v1/calendar/feeds", { url: "https://calendar.example.invalid/private/qa-lists-0452.ics" });
+    const lists = () => page.evaluate(() => {
+      const t = (s) => document.querySelector(s).innerText.replace(/\s+/g, " ").trim();
+      return { runs: t("#runList"), routines: t("#routineList"), goals: t("#goalList"), watching: t("#monitorList"), calendar: t("#calendarList"), stats: t("#agentStats") };
+    });
+    const allSay = (l) => KINDS.every((k) => l[k] === CANNOT[k]);
+    const nothingFalse = (l) => !KINDS.some((k) => FALSE_NOTHING.test(l[k]) || COMPUTER.test(l[k])) && !COMPUTER.test(l.stats);
+    const isGood = (l) => /QA tidy the notes/.test(l.runs) && /QA morning mail/.test(l.routines) && /QA learn Urdu/.test(l.goals) && /qa\.example\.org/.test(l.watching) && /QA standup/.test(l.calendar);
+    /* Coming back to the screen makes her ask all six questions again. Wait until she has asked them with the new answers, then let her draw. */
+    const show = async (mode, only) => {
+      kit.now.mode = mode; kit.now.only = only || {};
+      const n = kit.asked.length;
+      await go(page, "home");
+      await go(page, "agents");
+      await until(() => Object.keys(AGENT_KEYS).every((p) => kit.asked.slice(n).includes(p)), 8000, 100);
+      await sleep(500);
+      return lists();
+    };
+
+    /* ---- good answers: nothing changes ---- */
+    let l = await show("scripted", {});
+    check("with good answers every list shows what it was given, as before", isGood(l), JSON.stringify(l).slice(0, 400));
+    check("and the two numbers count them: one routine on of one, one site watched of one", /Routines on 1 of 1 set up/.test(l.stats) && /Watching 1 of 1 sites/.test(l.stats), l.stats);
+
+    /* ---- L and M: a web page for all six answers ---- */
+    l = await show("page", {});
+    check("a web page for all six answers: the runs card and the four lists each say what she cannot tell", allSay(l), JSON.stringify(l).slice(0, 700));
+    check("no list says \"nothing yet\", the runs do not say \"Cannot reach your server\", and no computer message shows", nothingFalse(l), JSON.stringify(l).slice(0, 700));
+    check("the two numbers that come from the lists say \"?\" and not 0 of 0, and the other two numbers are as before", /Routines on \? I cannot tell/.test(l.stats) && /Watching \? I cannot tell/.test(l.stats) && /Actions today \d+/.test(l.stats) && /Waiting for you \d+/.test(l.stats), l.stats);
+    check("the lists from before are not shown while she cannot tell (they may be out of date)", !/QA tidy the notes|QA morning mail|QA learn Urdu|qa\.example\.org|QA standup/.test(JSON.stringify(l)), JSON.stringify(l).slice(0, 300));
+    check("the buttons are still there and can be pressed", await page.evaluate(() => ["#newTask", "#addRoutine", "#addReminder", "#addCalendar", "#addGoal", "#addMonitor"].every((s) => { const b = document.querySelector(s); return !!b && !b.disabled; })));
+    await shot(page, "agents-not-json");
+    await axeRun(page, "the Agents screen when the server answers a web page");
+
+    /* ---- the same for a JSON list and for {} ---- */
+    for (const [mode, label] of [["array", "a JSON list (these even hold the items)"], ["object", "a JSON object with none of the fields"]]) {
+      l = await show(mode, {});
+      check(label + " for all six answers says the same, and nothing false", allSay(l) && nothingFalse(l) && /Routines on \? /.test(l.stats) && /Watching \? /.test(l.stats), JSON.stringify(l).slice(0, 500));
+    }
+
+    /* ---- lists that were read and are empty still say so: that is true ---- */
+    l = await show("empty", {});
+    check("answers that can be read and hold nothing still say \"nothing yet\", with the numbers 0 of 0 (that is true)",
+      /No runs yet/.test(l.runs) && /Nothing yet\./.test(l.routines) && /No goals yet/.test(l.goals) && /Nothing watched yet/.test(l.watching) && /No calendar yet/.test(l.calendar)
+      && /Routines on 0 of 0 set up/.test(l.stats) && /Watching 0 of 0 sites/.test(l.stats) && !/I cannot tell/.test(JSON.stringify(l)), JSON.stringify(l).slice(0, 500));
+
+    /* ---- one list at a time: the others still show what they were given (each step starts from nothing, so a list kept from before would show) ---- */
+    l = await show("scripted", { "/v1/v5/schedules": "page" });
+    check("when only the routines answer a web page, only the routines say that she cannot tell; the runs, goals, sites and calendar show what they were given",
+      l.routines === CANNOT.routines && /QA tidy the notes/.test(l.runs) && /QA learn Urdu/.test(l.goals) && /qa\.example\.org/.test(l.watching) && /QA standup/.test(l.calendar), JSON.stringify(l).slice(0, 500));
+    check("and then only the routines' number says \"?\": the number of watched sites is still counted", /Routines on \? I cannot tell/.test(l.stats) && /Watching 1 of 1 sites/.test(l.stats), l.stats);
+    await show("empty", {});
+    l = await show("scripted", { "/v1/calendar/status": "page" });
+    check("when only the calendar's status is a web page, only the calendar says that she cannot tell", l.calendar === CANNOT.calendar && /QA morning mail/.test(l.routines) && /QA tidy the notes/.test(l.runs), JSON.stringify(l).slice(0, 500));
+    await show("empty", {});
+    l = await show("scripted", { "/v1/calendar/events": "object" });
+    check("when only the calendar's events are {}, the calendar says it too", l.calendar === CANNOT.calendar && /QA learn Urdu/.test(l.goals), l.calendar);
+
+    /* ---- a real error still says what it said before update 22 ---- */
+    l = await show("scripted", { "/v1/orchestration/runs": "error" });
+    check("an error from the server for the runs still says \"Cannot reach your server\" and what the server answered, as before", /Cannot reach your server/.test(l.runs) && /The server answered 503\./.test(l.runs) && !/I cannot tell/.test(l.runs), l.runs);
+    l = await show("scripted", { "/v1/v5/schedules": "error" });
+    check("an error for the routines keeps what the lists showed, as before: no \"cannot tell\" and no \"nothing yet\"", isGood(l) && !/I cannot tell/.test(JSON.stringify(l)), JSON.stringify(l).slice(0, 500));
+
+    /* ---- the way back ---- */
+    l = await show("scripted", {});
+    l = await show("page", {});
+    check("a web page after good answers says that she cannot tell, and does not keep the old lists", allSay(l) && !isGood(l), JSON.stringify(l).slice(0, 300));
+    l = await show("scripted", {});
+    check("the next good answers, with the same runs as before, draw everything again", isGood(l) && /Routines on 1 of 1 set up/.test(l.stats) && /Watching 1 of 1 sites/.test(l.stats), JSON.stringify(l).slice(0, 500));
+
+    /* ---- the screen stays open: she asks again by herself every 5 seconds, which is what happens while a server wakes up ---- */
+    await show("scripted", {});
+    kit.now.mode = "page";
+    check("with the screen left open, a web page that arrives later is said by itself (the 5-second refresh), and nothing false is shown", !!(await until(async () => allSay(await lists()), 20000, 300)) && nothingFalse(await lists()), JSON.stringify(await lists()).slice(0, 400));
+    kit.now.mode = "scripted";
+    check("and when the server answers well again the lists come back by themselves, with the same runs as before", !!(await until(async () => isGood(await lists()), 20000, 300)) && /Routines on 1 of 1 set up/.test((await lists()).stats), JSON.stringify(await lists()).slice(0, 400));
+
+    /* ---- the real server: its real answers pass the stricter reading ---- */
+    l = await show("real", {});
+    check("with the real server (nothing is scripted) no list says that she cannot tell, so its real answers are read", !/I cannot tell/.test(JSON.stringify(l)) && !COMPUTER.test(JSON.stringify(l)), JSON.stringify(l).slice(0, 600));
+    check("the real routine and the real calendar are listed", /QA list check routine/.test(l.routines) && /calendar\.example\.invalid/.test(l.calendar), JSON.stringify(l).slice(0, 600));
+    check("and the two numbers come from the real answers", /Routines on \d+ of [1-9]\d* set up/.test(l.stats) && /Watching \d+ of \d+ sites/.test(l.stats), l.stats);
+
+    /* ---- a small phone ---- */
+    const small = await openPage(browser, PHONES[0]);
+    const kit2 = await watchAgents(small.page);
+    kit2.now.mode = "page";
+    await go(small.page, "agents");
+    await until(() => small.page.evaluate(() => /I cannot tell/.test(document.querySelector("#runList").innerText) && /I cannot tell/.test(document.querySelector("#calendarList").innerText)), 8000, 150);
+    check("on a 360 px phone the screen says the same and does not scroll sideways", (await small.page.evaluate(() => /I cannot tell what she is working on/.test(document.querySelector("#runList").innerText) && /I cannot tell which routines she has/.test(document.querySelector("#routineList").innerText))) && (await noSideways(small.page)));
+    await shot(small.page, "agents-not-json-phone");
+    await small.ctx.close();
+
+    /* ---- clean up what this section made ---- */
+    try { for (const j of await jobs()) if (j.name === "QA list check routine") await api("DELETE", "/v1/v5/schedules/" + encodeURIComponent(j.job_id)); } catch (e) { /* the final clean-up removes it */ }
+    try { await api("DELETE", "/v1/calendar/feeds/" + encodeURIComponent(realFeed.feed.feed_id)); } catch (e) { /* the final clean-up removes it */ }
     await ctx.close();
   });
 
