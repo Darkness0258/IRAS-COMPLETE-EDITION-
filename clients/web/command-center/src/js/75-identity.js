@@ -579,7 +579,8 @@
     try {
       const [s, p] = await Promise.all([IRAS.api("/v1/identity/status"), IRAS.api("/v1/identity/people")]);
       if (!readable(s) || !readable(p)) throw UNREAD;   // OK, but not with objects: say so, not "Cannot read properties of null"
-      const people = p.people || [], v = s.voice || {};
+      if (!Array.isArray(p.people)) throw UNREAD;   // no list of people in it: do not say that she knows nobody
+      const people = p.people, v = s.voice || {};
       const withFace = people.filter((x) => x.faces > 0), withVoice = people.filter((x) => x.voices > 0);
       badge("#faceBadge", withFace.length);
       badge("#voiceBadge", withVoice.length);

@@ -3917,6 +3917,9 @@ IRAS.closeDialog = closeDialog;
                                o.label     (person) => text   (default: the name)
                                o.selected  the value to mark as chosen
    Emits the bus event "people" when the list changes.
+
+   An answer that does not hold a list of people (a web page, which IRAS.api gives back as null, a JSON list,
+   {} and so on) changes nothing: the names we had are kept, like on an error, and the next load asks again.
    ========================================================================== */
 "use strict";
 
@@ -3927,7 +3930,8 @@ IRAS.closeDialog = closeDialog;
   const same = (a, b) => a.length === b.length && a.every((p, i) => p.person_id === b[i].person_id && p.name === b[i].name && p.voices === b[i].voices);
 
   function use(rows) {
-    const next = (rows || []).map((p) => ({ person_id: String(p.person_id), name: String(p.name || ""), voices: Math.max(0, Number(p.voices) || 0) }));
+    if (!Array.isArray(rows)) return list;   // not a list of people: that does not mean "nobody"
+    const next = rows.map((p) => ({ person_id: String(p.person_id), name: String(p.name || ""), voices: Math.max(0, Number(p.voices) || 0) }));
     at = Date.now();
     if (!same(list, next)) { list = next; bus.emit("people", { count: list.length }); }
     return list;
@@ -7004,7 +7008,8 @@ IRAS.closeDialog = closeDialog;
     try {
       const [s, p] = await Promise.all([IRAS.api("/v1/identity/status"), IRAS.api("/v1/identity/people")]);
       if (!readable(s) || !readable(p)) throw UNREAD;   // OK, but not with objects: say so, not "Cannot read properties of null"
-      const people = p.people || [], v = s.voice || {};
+      if (!Array.isArray(p.people)) throw UNREAD;   // no list of people in it: do not say that she knows nobody
+      const people = p.people, v = s.voice || {};
       const withFace = people.filter((x) => x.faces > 0), withVoice = people.filter((x) => x.voices > 0);
       badge("#faceBadge", withFace.length);
       badge("#voiceBadge", withVoice.length);

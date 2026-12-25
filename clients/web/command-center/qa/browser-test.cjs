@@ -2744,6 +2744,36 @@ async function voiceTurn(page, kit, o = {}) {
     await ctx.close();
   });
 
+  /* ------------------ the shared list of people: an answer that cannot be read forgot the names (update 23) */
+  await section("The people list: an answer that cannot be read keeps the names", async () => {
+    const SAID = "The server answered, but not in a way I can read.";
+    const pip = await makePerson("QA Pip");
+    const { page, ctx } = await openPage(browser, DESKTOP);
+    let mode = "real";
+    await page.setRequestInterception(true);
+    page.on("request", (r) => {
+      if (r.method() !== "GET" || new URL(r.url()).pathname !== "/v1/identity/people" || mode === "real") return r.continue();
+      if (mode === "page") return r.respond(A_WEB_PAGE);
+      return r.respond({ status: 200, contentType: "application/json", body: mode === "list" ? "[]" : "{}" });
+    });
+    await go(page, "identity");
+    await until(() => page.evaluate((id) => IRAS.people.name(id) === "QA Pip", pip.person_id));
+    check("a good answer: she has the name", await page.evaluate((id) => IRAS.people.name(id) === "QA Pip", pip.person_id));
+    for (const [m, label] of [["page", "a web page"], ["list", "a JSON list"], ["object", "{}"]]) {
+      mode = m;
+      const after = await page.evaluate(async (id) => { await IRAS.people.load(true); return IRAS.people.name(id); }, pip.person_id);
+      check(label + " for the list of people: the name is kept", after === "QA Pip", after);
+      await go(page, "home");
+      await go(page, "identity");
+      await until(async () => (await innerText(page, "#ownHint")).includes(SAID));
+      const hintText = await innerText(page, "#ownHint");
+      const kept = await page.evaluate((id) => IRAS.people.name(id), pip.person_id);
+      check(label + " on the Identity screen: it says it cannot read the answer, not that she knows nobody, and the name is kept",
+        hintText === SAID && kept === "QA Pip", JSON.stringify({ hintText, kept }));
+    }
+    await ctx.close();
+  });
+
   /* ------------------------------------------------------------ Right now */
   await section("Right now: the card, the switch and what she is given", async () => {
     /* The first checks need a server with no calendar and no reminder at all (earlier sections leave some behind). */

@@ -6,6 +6,21 @@
 3. Render rebuilds (the first build is longer, it installs the Face ID and calendar packages). Then open the site and press Ctrl+F5.
 4. This push does not start the Android or Windows builds, because nothing in them changed. The phone and PC apps show the same screen, so they get the new screens as soon as Render is live.
 
+## A bad answer no longer makes her forget the names of the people she knows (new, update 23)
+
+- **Update 22 is already pushed, so this zip only adds update 23 on top.** (The zip is the whole project, as always.)
+- **What it does:** W of your list. When the server said "OK" but sent a web page, a JSON list or `{}` for the list of people, `36-people.js` read it as "nobody" and forgot all the names. Now it keeps the old names, like on an error, and asks again next time. A list that was read and is empty still empties it.
+- **Also fixed (the other screen that fills this list):** the **Identity** screen with `{}` said **She does not know anyone yet.** and emptied the list. Now it says **The server answered, but not in a way I can read.** and keeps the names. The other screens ask for people on their own and do not change the shared list.
+- **Found, not fixed (by reading the code):**
+  - If the **very first** answer cannot be read (or is an error), there are no old names. Then the voice check hint still says **Teach her a voice on the Identity screen first**, the Right now card says **Tap to say who is here**, and the Agents screen can say **Someone she no longer knows**. She should say she cannot tell here too.
+  - **Y:** eight actions on the Agents screen say a false success. **Z:** **Add calendar** crashes on a web page.
+  - **V** and **X:** as before (low priority).
+- **Files:** `clients/web/command-center/src/js/36-people.js`, `75-identity.js`, the rebuilt `clients/web/index.html`, `tests/test_command_center_unreadable_people_list.py` (new), `clients/web/command-center/qa/browser-test.cjs` (new section), `TEST-DAY.md` (item 14), this file. No server change.
+- **My tests:**
+  - Python: **1755 passed** (1721 before; 2 skipped). The same 42 old tests fail and the same 1 error, by name. 34 are new; on the old code 21 of them fail.
+  - Real Chrome: new section `QA_ONLY="the people list"`, 8 of 8 checks (2 of 8 on the old code). It is not part of your old groups, so run it on its own. The old groups all passed: (1) 128, (2) 33, (3a) 138, (3b) 78, (4) 73, (5) 126 (no voice model here), (6) 35.
+- **Not tested:** a real wrong address, and Render while it wakes up.
+
 ## The Agents screen stops saying something false when the server sends a web page (new, update 22)
 
 - **Update 21 is already pushed, so this zip only adds update 22 on top.** (The zip is the whole project, as always, so it holds it too.)
