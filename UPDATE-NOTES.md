@@ -6,6 +6,21 @@
 3. Render rebuilds (the first build is longer, it installs the Face ID and calendar packages). Then open the site and press Ctrl+F5.
 4. This push does not start the Android or Windows builds, because nothing in them changed. The phone and PC apps show the same screen, so they get the new screens as soon as Render is live.
 
+## The Agents buttons no longer say "done" when the server sends a web page (new, update 24)
+
+- **Update 23 is already pushed, so this zip only adds update 24 on top.** The last push also held the update 24 test file without the fix, so 10 tests failed until now.
+- **What it does (Y):** eight actions on the Agents screen (New task, Add routine, Add goal, Add a website, the routine switch, Check now, Whose calendar, the reminder box) now look at the answer first. If it cannot be read, she says **I cannot tell if ... The server answered, but not in a way I can read. Look at the list. Try again.** The switch and the picker go back, and the reminder box stays open.
+- **Also done (Z):** **Add calendar** no longer crashes. The box stays open, says it cannot tell, and keeps your link in its box. Y and Z are one update, so there is no separate update 25 for Z.
+- **Found, not fixed:**
+  - **Check now** on a website that cannot be reached gets a server error (500), so the screen says **Could not do that** and not that the site has a problem (I saw the 500 from the test server).
+  - If the very first list of people cannot be read, some screens still act as if nobody is known (see update 23).
+  - **V** and **X:** as before (low priority).
+- **Files:** `60-agents.js`, the rebuilt `clients/web/index.html`, `qa/browser-test.cjs` (new section), `TEST-DAY.md` (item 15), this file. No server change.
+- **My tests:**
+  - Python: **1768 passed**, 2 skipped. The same 42 old tests fail and the same 1 error, by name.
+  - Real Chrome: new section `QA_ONLY="the two forms"` (in your group 3b), 17 of 17 (8 of 17 on the old code). Groups run: (1) 128, (3a) 138, (3b) 93 (no voice model here), (5) 127. Groups 2, 4 and 6 were not run, because they use screens this update does not change.
+- **Not tested:** a real wrong address, and Render while it wakes up.
+
 ## A bad answer no longer makes her forget the names of the people she knows (new, update 23)
 
 - **Update 22 is already pushed, so this zip only adds update 23 on top.** (The zip is the whole project, as always.)

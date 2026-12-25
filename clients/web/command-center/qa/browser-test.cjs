@@ -2774,6 +2774,89 @@ async function voiceTurn(page, kit, o = {}) {
     await ctx.close();
   });
 
+  /* ------------------ Agents screen: buttons, switches and forms said "done" for pages that are not JSON (update 24) */
+  await section("Agents screen: the buttons, the switches and the two forms when the server answers pages that are not JSON", async () => {
+    const SAID = "The server answered, but not in a way I can read.";
+    const cannot = (what) => "I cannot tell " + what + ". " + SAID + " Look at the list. Try again.";
+    const owner = await makePerson("QA Owen");
+    const job = await api("POST", "/v1/v5/schedules", { name: "QA switch routine", prompt: "QA say hello", interval_seconds: 3600 });
+    const mon = await api("POST", "/v1/v5/monitors", { name: "QA site", kind: "website", config: { url: "https://qa.example.invalid" } });
+    const feed = (await api("POST", "/v1/calendar/feeds", { url: "https://calendar.example.invalid/private/qa-actions.ics" })).feed;
+    const added = [feed.feed_id];
+    const { page, ctx } = await openPage(browser, DESKTOP);
+    let bad = true;
+    await page.setRequestInterception(true);
+    page.on("request", (r) => (bad && r.method() === "POST" && /^\/v1\/(orchestration|v5\/(schedules|goals|monitors)|calendar\/feeds)/.test(new URL(r.url()).pathname) ? r.respond(A_WEB_PAGE) : r.continue()));
+    await go(page, "agents");
+    const press = async (sel) => { await page.evaluate(() => { window.__toasts.length = 0; }); await until(() => page.$(sel)); await page.$eval(sel, (e) => e.click()); };
+    const said = (text) => until(async () => (await toasts(page)).some((t) => t.includes(text)), 8000, 100);
+    const answerPrompt = (text) => page.evaluate((t) => { window.prompt = () => t; }, text);
+
+    for (const [sel, text, what, false_] of [["#newTask", "QA do a thing", "if the task was started", "Started."], ["#addRoutine", "QA check mail", "if the routine was added", "Routine added."],
+      ["#addGoal", "QA learn", "if the goal was added", "Goal added."], ["#addMonitor", "https://qa2.example.invalid", "if she is watching it now", "Now watching it."]]) {
+      await answerPrompt(text);
+      await press(sel);
+      const ok = await said(cannot(what));
+      const t = (await toasts(page)).join(" | ");
+      check("a web page for " + sel + ": she says she cannot tell, and does not claim it", !!ok && !t.includes(false_), t);
+    }
+    const sw = '[data-job="' + job.job_id + '"]';
+    await press(sw);
+    check("a web page for the routine switch: she cannot tell, and the switch goes back", !!(await said(cannot("if the routine is paused"))) && (await page.$eval(sw, (e) => e.checked)));
+    await press('[data-check-mon="' + mon.monitor_id + '"]');
+    check("a web page for Check now: she cannot tell", !!(await said(cannot("if she checked it"))) && !(await toasts(page)).join(" ").includes("Checked."));
+    const pick = '[data-cal-owner="' + feed.feed_id + '"]';
+    await until(() => page.$(pick + ' option[value="' + owner.person_id + '"]'));
+    await page.evaluate(() => { window.__toasts.length = 0; });
+    await page.select(pick, owner.person_id);
+    check("a web page for Whose calendar: she cannot tell, and the picker goes back", !!(await said(cannot("whose calendar it is now"))) && (await valueOf(page, pick)) === "");
+
+    const remind = async () => {
+      await press("#addReminder");
+      await until(() => page.evaluate(() => document.querySelector("#remindDlg").open));
+      await page.$eval("#remindWhat", (e) => { e.value = "QA bins"; });
+      await page.$eval("#remindForm button[type=submit]", (e) => e.click());
+    };
+    await remind();
+    await until(async () => (await innerText(page, "#remindError")) !== "");
+    check("a web page for the reminder: the box stays open and says she cannot tell", (await innerText(page, "#remindError")) === cannot("if the reminder was set") && (await page.$eval("#remindDlg", (e) => e.open)) && !(await toasts(page)).join(" ").includes("Okay. I will remind"));
+    await page.$eval("#remindCancel", (e) => e.click());
+    const LINK = "https://calendar.example.invalid/private/qa-actions-2.ics";
+    const addCal = async () => {
+      await press("#addCalendar");
+      await until(() => page.evaluate(() => document.querySelector("#calDlg").open));
+      await page.$eval("#calUrl", (e, v) => { e.value = v; }, LINK);
+      await page.$eval("#calForm button[type=submit]", (e) => e.click());
+    };
+    await addCal();
+    await until(async () => (await innerText(page, "#calError")) !== "");
+    check("a web page for Add calendar: the box stays open, says she cannot tell, and keeps the link in its box",
+      (await innerText(page, "#calError")) === cannot("if the calendar was added") && (await page.$eval("#calDlg", (e) => e.open)) && (await valueOf(page, "#calUrl")) === LINK);
+    await shot(page, "agents-actions-not-json");
+    await axeRun(page, "the calendar box when the server answers a web page");
+    await page.$eval("#calCancel", (e) => e.click());
+
+    /* ---- the real server's answers are still read ---- */
+    bad = false;
+    for (const [sel, text, ok] of [["#addRoutine", "QA real routine", "Routine added."], ["#addGoal", "QA real goal", "Goal added."]]) {
+      await answerPrompt(text);
+      await press(sel);
+      check("the real server's answer for " + sel + " still says " + ok, !!(await said(ok)), (await toasts(page)).join(" | "));
+    }
+    await press(sw);
+    check("the real server's answer for the routine switch is still read", !!(await said("Routine is paused.")), (await toasts(page)).join(" | "));
+    await until(() => page.$(pick + ' option[value="' + owner.person_id + '"]'));
+    await page.evaluate(() => { window.__toasts.length = 0; });
+    await page.select(pick, owner.person_id);
+    check("the real server's answer for Whose calendar is still read", !!(await said("calendar.")), (await toasts(page)).join(" | "));
+    await remind();
+    check("the real server's answer for a reminder is still read", !!(await said("Okay. I will remind")), (await toasts(page)).join(" | "));
+    await addCal();
+    check("the real server's answer for Add calendar is still read", !!(await said("Calendar added:")), (await toasts(page)).join(" | "));
+    try { for (const f of await feeds()) if (f.feed_id === feed.feed_id || /example\.invalid/.test(f.host)) await api("DELETE", "/v1/calendar/feeds/" + encodeURIComponent(f.feed_id)); } catch (e) { /* best effort */ }
+    await ctx.close();
+  });
+
   /* ------------------------------------------------------------ Right now */
   await section("Right now: the card, the switch and what she is given", async () => {
     /* The first checks need a server with no calendar and no reminder at all (earlier sections leave some behind). */

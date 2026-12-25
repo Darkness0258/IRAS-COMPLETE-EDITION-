@@ -42,6 +42,21 @@
   const CANNOT_WATCHING = cannotTell("what she is watching") + " " + UNREADABLE;
   const CANNOT_CALENDAR = cannotTell("what is in your calendar") + " " + UNREADABLE;
 
+  /* The same for a button or a form that does something. Success is said only when the answer holds what the server always sends
+     back. If not, it may or may not have been done, so she says that and does not claim either. */
+  const LOOK = " Look at the list.";
+  const TRY = " Try again.";
+  const CANNOT_TASK = cannotTell("if the task was started") + " " + UNREADABLE + LOOK + TRY;
+  const CANNOT_ROUTINE_ADD = cannotTell("if the routine was added") + " " + UNREADABLE + LOOK + TRY;
+  const CANNOT_GOAL_ADD = cannotTell("if the goal was added") + " " + UNREADABLE + LOOK + TRY;
+  const CANNOT_WATCH_ADD = cannotTell("if she is watching it now") + " " + UNREADABLE + LOOK + TRY;
+  const CANNOT_ROUTINE_ON = cannotTell("if the routine is on") + " " + UNREADABLE + LOOK + TRY;
+  const CANNOT_ROUTINE_PAUSED = cannotTell("if the routine is paused") + " " + UNREADABLE + LOOK + TRY;
+  const CANNOT_CHECKED = cannotTell("if she checked it") + " " + UNREADABLE + LOOK + TRY;
+  const CANNOT_OWNER = cannotTell("whose calendar it is now") + " " + UNREADABLE + LOOK + TRY;
+  const CANNOT_REMIND_SET = cannotTell("if the reminder was set") + " " + UNREADABLE + LOOK + TRY;
+  const CANNOT_CAL_ADD = cannotTell("if the calendar was added") + " " + UNREADABLE + LOOK + TRY;
+
   /* ---------- whose it is ---------- */
   const REMINDER = /^\[reminder(?::([A-Za-z0-9_-]{1,64}))?\][ \t]*/i;   // "[reminder] text", or "[reminder:<person id>] text"
   const reminderOf = (prompt) => { const m = REMINDER.exec(String(prompt || "")); return m ? { owner: m[1] || "", text: String(prompt).slice(m[0].length) } : null; };
@@ -229,10 +244,14 @@
     msg.textContent = "";
     const go = $("#remindForm button[type=submit]"); go.disabled = true;
     try {
-      await post("/v1/v5/schedules", { name: "Reminder: " + text.slice(0, 60), prompt: (owner ? "[reminder:" + owner + "] " : "[reminder] ") + text, next_run: at.toISOString().replace(/\.\d{3}Z$/, "+00:00") });
-      IRAS.closeDialog($("#remindDlg"));
-      toast("Okay. I will remind " + (owner ? whoName(owner) : "you") + " at " + fmtTime(at.getTime()) + ".", { icon: "check" });
-      pullSide();
+      const r = await post("/v1/v5/schedules", { name: "Reminder: " + text.slice(0, 60), prompt: (owner ? "[reminder:" + owner + "] " : "[reminder] ") + text, next_run: at.toISOString().replace(/\.\d{3}Z$/, "+00:00") });
+      if (readable(r) && typeof r.job_id === "string" && r.job_id) {
+        IRAS.closeDialog($("#remindDlg"));
+        toast("Okay. I will remind " + (owner ? whoName(owner) : "you") + " at " + fmtTime(at.getTime()) + ".", { icon: "check" });
+        pullSide();
+      } else {
+        msg.textContent = CANNOT_REMIND_SET;
+      }
     } catch (e) { msg.textContent = "Could not set it. " + (e.message || ""); }
     finally { go.disabled = false; }
   }
@@ -247,9 +266,13 @@
     try {
       const body = { url }; if (owner) body.owner = owner;
       const r = await post("/v1/calendar/feeds", body);
-      IRAS.closeDialog($("#calDlg"));   // closing also empties the link box: the link is a secret
-      toast("Calendar added: " + r.upcoming + " events in the next 7 days. I will remind " + (owner ? whoName(owner) : "you") + " " + r.feed.lead_minutes + " minutes before each one.", { icon: "check", timeout: 9000 });
-      pullCal();
+      if (readable(r) && readable(r.feed) && typeof r.upcoming === "number" && typeof r.feed.lead_minutes === "number") {
+        IRAS.closeDialog($("#calDlg"));   // closing also empties the link box: the link is a secret
+        toast("Calendar added: " + r.upcoming + " events in the next 7 days. I will remind " + (owner ? whoName(owner) : "you") + " " + r.feed.lead_minutes + " minutes before each one.", { icon: "check", timeout: 9000 });
+        pullCal();
+      } else {
+        msg.textContent = CANNOT_CAL_ADD;
+      }
     } catch (e) { msg.textContent = "Could not add it. " + (e.message || ""); }
     finally { go.disabled = false; }
   }
@@ -266,7 +289,12 @@
     $("#newTask").addEventListener("click", async () => {
       const objective = ask("What should IRAS do? Describe the goal in one or two sentences.");
       if (!objective) return;
-      try { await post("/v1/orchestration/runs", { objective }); toast("Started. Watch the steps below.", { icon: "check" }); lastSig = ""; refresh(); } catch (e) { err(e, "Could not start it."); }
+      try {
+        const r = await post("/v1/orchestration/runs", { objective });
+        if (readable(r) && typeof r.run_id === "string" && r.run_id) toast("Started. Watch the steps below.", { icon: "check" });
+        else toast(CANNOT_TASK, { icon: "cloud-off", timeout: 8000 });
+        lastSig = ""; refresh();
+      } catch (e) { err(e, "Could not start it."); }
     });
     runList.addEventListener("click", async (e) => {
       const b = e.target.closest("[data-act]");
@@ -279,7 +307,12 @@
       const mins = Number(ask("How often, in minutes? 60 means every hour. Leave empty to run once.", "60"));
       const body = { name: prompt.length > 40 ? prompt.slice(0, 39) + "…" : prompt, prompt };
       if (mins > 0) body.interval_seconds = Math.round(mins * 60);
-      try { await post("/v1/v5/schedules", body); toast("Routine added.", { icon: "check" }); pullSide(); } catch (e) { err(e, "Could not add it."); }
+      try {
+        const r = await post("/v1/v5/schedules", body);
+        if (readable(r) && typeof r.job_id === "string" && r.job_id) toast("Routine added.", { icon: "check" });
+        else toast(CANNOT_ROUTINE_ADD, { icon: "cloud-off", timeout: 8000 });
+        pullSide();
+      } catch (e) { err(e, "Could not add it."); }
     });
     $("#addReminder").addEventListener("click", openRemind);
     $("#addCalendar").addEventListener("click", openCal);
@@ -297,8 +330,9 @@
       if (!sel) return;
       const id = sel.dataset.calOwner, owner = sel.value, was = (cal.feeds.find((f) => f.feed_id === id) || {}).owner || "";
       try {
-        await post("/v1/calendar/feeds/" + encodeURIComponent(id) + "/owner", { owner });
-        toast(owner ? "Okay. It is now " + whoName(owner) + "\u2019s calendar." : "Okay. It is now a shared calendar.", { icon: "check" });
+        const r = await post("/v1/calendar/feeds/" + encodeURIComponent(id) + "/owner", { owner });
+        if (readable(r) && readable(r.feed)) toast(owner ? "Okay. It is now " + whoName(owner) + "\u2019s calendar." : "Okay. It is now a shared calendar.", { icon: "check" });
+        else { sel.value = was; toast(CANNOT_OWNER, { icon: "cloud-off", timeout: 8000 }); }
       } catch (x) { sel.value = was; err(x, "Could not change it."); }
       pullCal();
     });
@@ -311,17 +345,31 @@
     $("#addGoal").addEventListener("click", async () => {
       const title = ask("What goal should IRAS work toward?");
       if (!title) return;
-      try { await post("/v1/v5/goals", { title }); toast("Goal added.", { icon: "check" }); pullSide(); } catch (e) { err(e, "Could not add it."); }
+      try {
+        const r = await post("/v1/v5/goals", { title });
+        if (readable(r) && typeof r.item_id === "string" && r.item_id) toast("Goal added.", { icon: "check" });
+        else toast(CANNOT_GOAL_ADD, { icon: "cloud-off", timeout: 8000 });
+        pullSide();
+      } catch (e) { err(e, "Could not add it."); }
     });
     $("#addMonitor").addEventListener("click", async () => {
       const url = ask("Which website should she watch? Paste the full address, starting with https://");
       if (!url) return;
-      try { await post("/v1/v5/monitors", { name: url.replace(/^https?:\/\//, "").slice(0, 40), kind: "website", config: { url } }); toast("Now watching it.", { icon: "check" }); pullSide(); } catch (e) { err(e, "Could not add it."); }
+      try {
+        const r = await post("/v1/v5/monitors", { name: url.replace(/^https?:\/\//, "").slice(0, 40), kind: "website", config: { url } });
+        if (readable(r) && typeof r.monitor_id === "string" && r.monitor_id) toast("Now watching it.", { icon: "check" });
+        else toast(CANNOT_WATCH_ADD, { icon: "cloud-off", timeout: 8000 });
+        pullSide();
+      } catch (e) { err(e, "Could not add it."); }
     });
     $("#routineList").addEventListener("change", async (e) => {
       const t = e.target.closest("[data-job]");
       if (!t) return;
-      try { await post("/v1/v5/schedules/" + encodeURIComponent(t.dataset.job) + (t.checked ? "/resume" : "/pause")); toast(t.checked ? "Routine is on." : "Routine is paused.", { icon: t.checked ? "check" : "pause" }); } catch (x) { t.checked = !t.checked; err(x, "Could not change it."); }
+      try {
+        const r = await post("/v1/v5/schedules/" + encodeURIComponent(t.dataset.job) + (t.checked ? "/resume" : "/pause"));
+        if (readable(r) && typeof r.job_id === "string" && r.job_id) toast(t.checked ? "Routine is on." : "Routine is paused.", { icon: t.checked ? "check" : "pause" });
+        else { t.checked = !t.checked; toast(t.checked ? CANNOT_ROUTINE_PAUSED : CANNOT_ROUTINE_ON, { icon: "cloud-off", timeout: 8000 }); }
+      } catch (x) { t.checked = !t.checked; err(x, "Could not change it."); }
       pullSide();
     });
     $("#routineList").addEventListener("click", async (e) => {
@@ -339,7 +387,11 @@
     $("#monitorList").addEventListener("click", async (e) => {
       const c = e.target.closest("[data-check-mon]"), d = e.target.closest("[data-del-mon]");
       try {
-        if (c) { await post("/v1/v5/monitors/" + encodeURIComponent(c.dataset.checkMon) + "/check"); toast("Checked.", { icon: "check" }); }
+        if (c) {
+          const r = await post("/v1/v5/monitors/" + encodeURIComponent(c.dataset.checkMon) + "/check");
+          if (readable(r) && typeof r.monitor_id === "string" && r.monitor_id) toast("Checked.", { icon: "check" });
+          else toast(CANNOT_CHECKED, { icon: "cloud-off", timeout: 8000 });
+        }
         else if (d && window.confirm("Stop watching this?")) await IRAS.api("/v1/v5/monitors/" + encodeURIComponent(d.dataset.delMon), { method: "DELETE" });
       } catch (x) { err(x, "Could not do that."); }
       if (c || d) pullSide();
