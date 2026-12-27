@@ -39,7 +39,8 @@
   const isShared = (ns) => !ns || ns === "default" || ns === "shared";
   function ownerName(ns) {
     const id = ownerId(ns);
-    if (id) return IRAS.people.name(id) || "Someone she no longer knows";
+    // "no longer knows" only after she has read the list; without one she cannot tell
+    if (id) return IRAS.people.name(id) || (IRAS.people.unread && IRAS.people.unread() ? "Someone (I cannot tell who)" : "Someone she no longer knows");
     return isShared(ns) ? "Shared" : String(ns);
   }
   const ownerBadge = (ns) => `<small class="badge owner ${isShared(ns) ? "plain" : "accent"}">${icon(ownerId(ns) ? "user" : "users", "i-sm")}${esc(ownerName(ns))}</small>`;
@@ -332,7 +333,9 @@
   });
   $("#memFilter").addEventListener("change", () => loadReal(query));
   $("#memWhose").addEventListener("change", () => { whoseTouched = true; whoseHint(); });
-  bus.on("people", () => { const fellBack = buildSelects(); renderCard(); renderList(); if (fellBack) loadReal(query); });
+  const namesChanged = () => { const fellBack = buildSelects(); renderCard(); renderList(); if (fellBack) loadReal(query); };
+  bus.on("people", namesChanged);
+  bus.on("peopleUnread", namesChanged);
   bus.on("who", () => { if (!whoseTouched) pickWhose(); });
   $$("input[name='memView']").forEach((r) => r.addEventListener("change", () => {
     const list = r.value === "list";

@@ -57,11 +57,20 @@
   const CANNOT_REMIND_SET = cannotTell("if the reminder was set") + " " + UNREADABLE + LOOK + TRY;
   const CANNOT_CAL_ADD = cannotTell("if the calendar was added") + " " + UNREADABLE + LOOK + TRY;
 
+  /* ---------- a website she watches ---------- */
+  /* A check that did not work keeps its error. An old row can still say healthy next to it, so the error is looked at too. */
+  const isBad = (m) => !!m.last_error || (m.last_healthy != null && !m.last_healthy);
+  const healthOf = (m) => isBad(m) ? "problem: " + String((m.last_healthy ? m.last_error : m.last_summary || m.last_error) || "no answer").slice(0, 60)
+    : m.last_healthy == null ? "not checked yet" : "healthy";
+  const checkedProblem = (r) => r.reachable === false ? "Checked. The site cannot be reached." : "Checked. Problem: " + String(r.summary || "no answer").slice(0, 90);
+
   /* ---------- whose it is ---------- */
   const REMINDER = /^\[reminder(?::([A-Za-z0-9_-]{1,64}))?\][ \t]*/i;   // "[reminder] text", or "[reminder:<person id>] text"
   const reminderOf = (prompt) => { const m = REMINDER.exec(String(prompt || "")); return m ? { owner: m[1] || "", text: String(prompt).slice(m[0].length) } : null; };
   const SOMEONE = "Someone she no longer knows";
-  const whoName = (id) => IRAS.people.name(id) || SOMEONE;
+  const NOT_READ = "Someone (I cannot tell who)";   // she never got the list, so she cannot know that she forgot them
+  const someone = () => (IRAS.people.unread && IRAS.people.unread() ? NOT_READ : SOMEONE);
+  const whoName = (id) => IRAS.people.name(id) || someone();
   const tag = (id, text) => `<span>${icon(id ? "user" : "users", "i-sm")}${esc(text)}</span>`;
   /* A list is only redrawn when it changed, so a choice you are making is not wiped out every 5 seconds. */
   const put = (el, html) => { if (el.__html !== html) { el.__html = html; el.innerHTML = html; } };
@@ -134,7 +143,7 @@
     }).join("") : none("No goals yet. Add one and she works toward it."));
     put($("#monitorList"), unread.watching ? none(CANNOT_WATCHING) : mons.length ? mons.map((m) => {
       const on = m.enabled !== false && !m.paused;
-      const health = m.last_healthy == null ? "not checked yet" : m.last_healthy ? "healthy" : "problem: " + String(m.last_error || "no answer").slice(0, 60);
+      const health = healthOf(m);
       return `<div class="routine${on ? "" : " is-off"}"><div><div class="rt-name">${esc(m.name)}</div><div class="rt-desc">${esc(m.kind || "website")}, ${esc(health)}</div></div><div class="rt-actions"><button type="button" class="btn-icon sm" data-check-mon="${esc(m.monitor_id)}" aria-label="Check ${esc(m.name)} now" title="Check now">${icon("play", "i-sm")}</button>${del("data-del-mon", m.monitor_id, m.name)}${sw("data-mon", m.monitor_id, m.name, on)}</div></div>`;
     }).join("") : none("Nothing watched yet. Add a website and she tells you if it breaks."));
     const on = sched.filter((j) => j.enabled && !j.paused).length;
@@ -181,7 +190,7 @@
     }).join("");
     const feeds = cal.feeds.map((f) => {
       const owner = f.owner || "";
-      const opts = IRAS.people.options({ first: [["", "Everyone (shared)"]], selected: owner }) + (!owner || IRAS.people.known(owner) ? "" : `<option value="${esc(owner)}" selected>${SOMEONE}</option>`);
+      const opts = IRAS.people.options({ first: [["", "Everyone (shared)"]], selected: owner }) + (!owner || IRAS.people.known(owner) ? "" : `<option value="${esc(owner)}" selected>${someone()}</option>`);
       return `<div class="routine"><div><div class="rt-name">${esc(f.name)}</div><div class="rt-desc">${esc(f.host)}, reminder ${f.lead_minutes} min before${f.last_error ? ". Problem: " + esc(String(f.last_error).slice(0, 80)) : ""}</div></div><div class="rt-actions">${del("data-del-cal", f.feed_id, f.name)}</div>` +
         `<div class="rt-meta"><label class="rt-owner"><span>Whose calendar?<span class="sr-only"> ${esc(f.name)}</span></span><select class="field" data-cal-owner="${esc(f.feed_id)}">${opts}</select></label></div></div>`;
     }).join("");
@@ -388,8 +397,11 @@
       const c = e.target.closest("[data-check-mon]"), d = e.target.closest("[data-del-mon]");
       try {
         if (c) {
+          const was = mons.find((m) => m.monitor_id === c.dataset.checkMon), wasBad = !!was && isBad(was);   // looked at before asking: the list can be read again meanwhile
           const r = await post("/v1/v5/monitors/" + encodeURIComponent(c.dataset.checkMon) + "/check");
-          if (readable(r) && typeof r.monitor_id === "string" && r.monitor_id) toast("Checked.", { icon: "check" });
+          if (readable(r) && typeof r.monitor_id === "string" && r.monitor_id && r.healthy === false) toast(checkedProblem(r), { icon: "shield-alert", timeout: 8000 });
+          else if (readable(r) && typeof r.monitor_id === "string" && r.monitor_id && r.healthy === true && wasBad) toast("Checked. It is healthy now.", { icon: "check" });
+          else if (readable(r) && typeof r.monitor_id === "string" && r.monitor_id) toast("Checked.", { icon: "check" });
           else toast(CANNOT_CHECKED, { icon: "cloud-off", timeout: 8000 });
         }
         else if (d && window.confirm("Stop watching this?")) await IRAS.api("/v1/v5/monitors/" + encodeURIComponent(d.dataset.delMon), { method: "DELETE" });
@@ -399,11 +411,13 @@
 
     bus.on("view", (e) => { visible = e.view === "agents"; if (visible) { lastSig = ""; refresh(); } });
     bus.on("audit:add", () => { if (visible) renderSide(); });
-    bus.on("people", () => {
+    const namesChanged = () => {
       if ($("#remindDlg").open) remindWho();
       if ($("#calDlg").open) calWho();
       if (visible) { renderSide(); renderCal(); }
-    });
+    };
+    bus.on("people", namesChanged);
+    bus.on("peopleUnread", namesChanged);
     setInterval(() => { if (visible && !document.hidden) refresh(); }, 5000);
   };
 })();

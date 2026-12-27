@@ -412,7 +412,7 @@ def test_a_right_now_answer_that_is_json_but_not_an_object_counts_the_same():
 
 @needs_node
 def test_an_answer_without_a_clock_still_blames_the_time_zone_because_that_one_is_true():
-    shapes = [{}, {"clock": ""}, {"clock": None}, {"who": {"kind": "guest"}}]
+    shapes = [{"clock": ""}, {"clock": None}, {"who": {"kind": "guest"}}]   # a bare {} moved in update 25: it has nothing the server sends, so "cannot tell"
     for shape, r in zip(shapes, run_node([{"rightNow": True, "answers": {RIGHT_NOW: s}} for s in shapes])):
         assert line(r, "Right now") == ("[WARN] Right now: The server could not read this device's time zone, so she has no time of day.  "
                                         "-> Reload the page and check again."), shape

@@ -111,6 +111,7 @@
       const r = await IRAS.api("/v1/identity/people");
       if (!readable(r) || !Array.isArray(r.people)) { people = []; drawList(CANNOT_LIST); return; }   // a page, a list or {} is not "nobody": she cannot tell
       people = r.people;
+      if (IRAS.people && IRAS.people.use) IRAS.people.use(r.people);   // the other screens know the names now too
       drawList(people.length ? "" : "She does not know anyone yet. Teach her a face or a voice on the Identity screen.");
     } catch (e) {
       people = [];

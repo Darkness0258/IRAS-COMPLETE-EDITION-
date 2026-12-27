@@ -1891,7 +1891,7 @@ async function voiceTurn(page, kit, o = {}) {
     clear();
     answer["GET /health"] = () => ({ ok: true, service: "IRAS Cloud", version: "qa-1", uptime_seconds: 125 });
     answer["GET /v1/identity/people"] = () => ({ people: [] });      // a list that can be read, and is empty: that one is true
-    answer["GET /v1/right-now"] = () => ({});                        // an object that can be read, with no clock: the time zone is the problem
+    answer["GET /v1/right-now"] = () => ({ clock: null, who: { kind: "shared" } });   // no clock: the time zone is the problem (a bare {} is in 7b of the next section)
     answer["POST /v1/tts"] = aSound;                                 // a made-up sound: audio/mpeg, 4 KB, with the voice's name
     await runAgain();
     const e = await allLines(page);
@@ -2070,6 +2070,23 @@ async function voiceTurn(page, kit, o = {}) {
     check("AI says that no provider has a key, when the server says so", f.ai.state === "fail" && f.ai.say === "No AI provider has a key.", JSON.stringify(f.ai));
     check("Database says that it is using temporary storage, and what the server said about it, when the server says so", f.database.state === "fail" && f.database.say === "The server could not reach your database, so it is using temporary storage." && /The password was refused\./.test(f.database.fix), JSON.stringify(f.database));
     check("Face ID says that it is not available, and why, and Voice ID says that the server does not know it yet, when the answer says so", f.face.state === "fail" && f.face.say === "Not available. numpy is missing" && f.voiceid.state === "warn" && f.voiceid.say === "The server does not know Voice ID yet.", JSON.stringify([f.face, f.voiceid]));
+
+    /* ---- 7b. update 25: {} for every question. The server never sends this, and no line may sound sure about it ---- */
+    clear();
+    for (const k of ["GET /health", "GET /v1/providers/status", "GET /ready", "GET /v1/identity/status", "GET /v1/identity/leftovers", "GET /v1/calendar/status", "GET /v1/right-now", "GET /v1/devices", PREVIEW]) answer[k] = () => ({});
+    answer["POST /v1/tts"] = () => ({});
+    answer["GET /v1/identity/people"] = () => ({ people: [{ person_id: person.person_id, name: "QA Check lines two", faces: 0, voices: 0 }] });
+    await runAgain();
+    const z = await allLines(page);
+    const EMPTY = Object.assign({ server: SERVER, token: TOKEN_SAYS, voice: VOICE, leftbehind: "I cannot tell what is left behind. " + SAID,
+      forgetq: "I cannot tell what Forget completely would delete. " + SAID, calendar: CALENDAR, rightnow: RIGHT, pc: WHICH_PC }, FOUR);
+    const unsure = (id) => z[id].state === "fail" && z[id].say === EMPTY[id];
+    check("with {} for every question, every line of the server says that it cannot tell, and is a Problem", Object.keys(EMPTY).every(unsure), JSON.stringify(Object.keys(EMPTY).filter((id) => !unsure(id)).map((id) => [id, z[id].say])));
+    answer["GET /v1/calendar/status"] = () => ({ available: true, feeds: [{ feed_id: "f1", name: "QA" }] });
+    answer["GET /v1/calendar/events"] = () => ({});
+    await runAgain();
+    const zc = (await allLines(page)).calendar;
+    check("a {} list of events is not read as: 0 events", zc.state === "fail" && zc.say === CALENDAR, JSON.stringify(zc));
 
     /* ---- 8. a page for EVERY question: a wrong address, or Render waking up ---- */
     clear();
@@ -2774,6 +2791,85 @@ async function voiceTurn(page, kit, o = {}) {
     await ctx.close();
   });
 
+  /* ------------------ the first list of people could not be read, and she acted as if she knew nobody (update 25) */
+  await section("The people list: when the first list cannot be read, she says she cannot tell", async () => {
+    const SAID = "The server answered, but not in a way I can read.";
+    const noor = await makePerson("QA Noor");
+    await api("POST", "/v1/v5/schedules", { name: "QA Noor reminder", prompt: "[reminder:" + noor.person_id + "] QA water the plants", next_run: new Date(Date.now() + 2 * 3600e3).toISOString() });
+    await makeMemory("QA Noor likes green tea", "person:" + noor.person_id);
+    // The list of people is broken from the very first question, until the test sets window.__people to "real".
+    const breakPeople = () => {
+      window.__people = window.__people || "page";
+      const real = window.fetch.bind(window);
+      window.fetch = (u, o) => {
+        const url = new URL(String((u && u.url) || u), location.href);
+        if (url.pathname !== "/v1/identity/people" || window.__people === "real") return real(u, o);
+        return Promise.resolve(window.__people === "error"
+          ? new Response("{}", { status: 503, headers: { "Content-Type": "application/json" } })
+          : new Response("<!doctype html><html><body>Your service is waking up</body></html>", { status: 200, headers: { "Content-Type": "text/html" } }));
+      };
+    };
+    const errorInstead = () => { window.__people = "error"; };
+    const sub = (p) => p.evaluate(() => { const e = document.querySelector("#rnBody .is-who .rn-sub"); return e ? e.textContent : ""; });
+    const hint = (p) => p.evaluate(() => IRAS.autoid.hint());
+    const options = (p, sel) => p.$$eval(sel + " option", (all) => all.map((o) => (o.disabled ? "(off) " : "") + o.textContent));
+
+    const { page, ctx } = await openPage(browser, DESKTOP, "light", null, false, [breakPeople]);
+    await go(page, "home");
+    await until(async () => (await sub(page)) === "I cannot tell who she knows", 12000);
+    check("Right now: she cannot tell who she knows (not: Tap to say who is here)", (await sub(page)) === "I cannot tell who she knows", await sub(page));
+    await shot(page, "people-first-unread-home");
+    await go(page, "settings");
+    check("the voice check sentence says she cannot tell (not: teach her a voice first)",
+      (await hint(page)) === "On. I cannot tell if she has learned a voice. " + SAID && (await innerText(page, "#autoWhoHint")) === (await hint(page)), await hint(page));
+    await go(page, "agents");
+    await until(async () => /QA water the plants/.test(await innerText(page, "#routineList")), 12000);
+    let list = await innerText(page, "#routineList");
+    check("Agents: a reminder for somebody says she cannot tell who (not: someone she no longer knows)", /For Someone \(I cannot tell who\)/.test(list) && !/no longer knows/.test(list), list.slice(0, 250));
+    await page.click("#addReminder");
+    await page.waitForSelector("#remindDlg[open]");
+    await until(async () => (await options(page, "#remindFor")).length > 1, 5000);
+    const choices = await options(page, "#remindFor");
+    check("the Remind me box says it cannot tell who she knows, instead of offering only Everyone", choices.join(" | ") === "Everyone | (off) I cannot tell who she knows", choices.join(" | "));
+    await axeRun(page, "Remind me box when the list of people cannot be read");
+    await page.$eval("#remindCancel", (e) => e.click());
+    await go(page, "memory");
+    await until(async () => /QA Noor likes green tea/.test(await innerText(page, "#memList")), 12000);
+    list = await innerText(page, "#memList");
+    check("Memory: her memory says she cannot tell whose it is (not: someone she no longer knows)", /Someone \(I cannot tell who\)/.test(list) && !/no longer knows/.test(list), list.slice(0, 250));
+
+    /* ---- the list comes through: the Who window reads it, and every screen knows at once ---- */
+    await go(page, "home");
+    await page.evaluate(() => { window.__people = "real"; });
+    await page.$eval("#rnBody [data-who-open]", (e) => e.click());
+    await until(async () => /QA Noor/.test(await innerText(page, "#whoDlg")), 8000);
+    await page.keyboard.press("Escape");
+    await until(async () => (await sub(page)) === "Showing what is shared with everyone", 8000);
+    check("when the list comes through, Right now says what is true again", (await sub(page)) === "Showing what is shared with everyone", await sub(page));
+    check("and the voice check sentence no longer says it cannot tell", !(await hint(page)).includes("cannot tell"), await hint(page));
+    await go(page, "agents");
+    await until(async () => /For QA Noor/.test(await innerText(page, "#routineList")), 8000);
+    check("and Agents has the name", /For QA Noor/.test(await innerText(page, "#routineList")) && !/cannot tell who/.test(await innerText(page, "#routineList")));
+    await go(page, "memory");
+    await until(async () => /QA Noor/.test(await innerText(page, "#memList")), 8000);
+    check("and Memory has the name", !/cannot tell who/.test(await innerText(page, "#memList")));
+    await ctx.close();
+
+    /* ---- an error instead of a page ---- */
+    const second = await openPage(browser, DESKTOP, "light", null, false, [errorInstead, breakPeople]);
+    await go(second.page, "home");
+    await until(async () => (await sub(second.page)) === "I cannot tell who she knows", 12000);
+    check("an error for the first list: Right now says the same", (await sub(second.page)) === "I cannot tell who she knows", await sub(second.page));
+    check("and the voice check sentence says it could not get the list", (await hint(second.page)) === "On. I cannot tell if she has learned a voice. I could not get the list of people.", await hint(second.page));
+    await second.ctx.close();
+    const phone = await openPage(browser, PHONES[0], "light", null, false, [breakPeople]);
+    await go(phone.page, "home");
+    await until(async () => (await sub(phone.page)) === "I cannot tell who she knows", 12000);
+    check("on a 360 px phone (voice check off, so only Right now asks for the list): the same, and no sideways scroll", (await sub(phone.page)) === "I cannot tell who she knows" && (await noSideways(phone.page)), await sub(phone.page));
+    await phone.ctx.close();
+    try { for (const j of await jobs()) if (j.name === "QA Noor reminder") await api("DELETE", "/v1/v5/schedules/" + encodeURIComponent(j.job_id)); } catch (e) { /* the final clean-up removes it */ }
+  });
+
   /* ------------------ Agents screen: buttons, switches and forms said "done" for pages that are not JSON (update 24) */
   await section("Agents screen: the buttons, the switches and the two forms when the server answers pages that are not JSON", async () => {
     const SAID = "The server answered, but not in a way I can read.";
@@ -2857,6 +2953,61 @@ async function voiceTurn(page, kit, o = {}) {
     await ctx.close();
   });
 
+  /* ------------------------------------------------ a website that is down still said "healthy" (update 25) */
+  await section("Agents screen: a website that cannot be reached, answers with an error, and comes back", async () => {
+    const setSite = (host, mode) => api("POST", "/qa/site", { host, mode });   // a pretend website of the test server
+    const mine = [];
+    const add = async (name, host) => { const m = await api("POST", "/v1/v5/monitors", { name, kind: "website", config: { url: "https://" + host + "/" } }); mine.push(m.monitor_id); return m.monitor_id; };
+    await setSite("qa-shop.iras-test", "up");
+    const shop = await add("QA shop", "qa-shop.iras-test");
+    const { page, ctx } = await openPage(browser, DESKTOP);
+    await go(page, "agents");
+    const rowText = (p, id) => p.evaluate((x) => { const b = document.querySelector('[data-check-mon="' + x + '"]'); return b ? b.closest(".routine").innerText.replace(/\s+/g, " ").trim() : ""; }, id);
+    const rowSays = (id, what, ms = 12000) => until(async () => (await rowText(page, id)).includes(what), ms, 150);
+    const answerOf = async () => (await toasts(page)).filter((t) => /^(Checked|Could not|I cannot tell)/.test(t)).join(" | ");   // not the notices, which are toasts too
+    const checkNow = async (id) => { await page.evaluate(() => { window.__toasts.length = 0; }); await page.$eval('[data-check-mon="' + id + '"]', (e) => e.click()); await until(answerOf, 10000); return answerOf(); };
+
+    check("an automatic check of a site that is up: the list says healthy", !!(await rowSays(shop, "website, healthy", 20000)), await rowText(page, shop));
+    await setSite("qa-shop.iras-test", "down");
+    let said = await checkNow(shop);
+    check("Check now on a site that cannot be reached: she says so, not Could not do that", said === "Checked. The site cannot be reached.", said);
+    check("and the list says that it cannot be reached, not healthy", !!(await rowSays(shop, "problem: cannot be reached")) && !(await rowText(page, shop)).includes("healthy"), await rowText(page, shop));
+    await shot(page, "watch-cannot-be-reached");
+    await setSite("qa-shop.iras-test", "up");
+    said = await checkNow(shop);
+    check("when it comes back, Check now says it is healthy now", said === "Checked. It is healthy now.", said);
+    check("and the list says healthy again", !!(await rowSays(shop, "website, healthy")), await rowText(page, shop));
+    said = await checkNow(shop);
+    check("a healthy site checked again just says Checked", said === "Checked.", said);
+    await setSite("qa-shop.iras-test", "500");
+    said = await checkNow(shop);
+    check("an error code: Check now says which code it answered with", said === "Checked. Problem: it answered with code 500", said);
+    check("and the list says the same, not no answer", !!(await rowSays(shop, "problem: it answered with code 500")), await rowText(page, shop));
+
+    /* ---- by herself, without any button ---- */
+    await setSite("qa-gone.iras-test", "down");
+    const gone = await add("QA gone", "qa-gone.iras-test");
+    check("an automatic check of a site that cannot be reached: the list says so, not: not checked yet", !!(await rowSays(gone, "problem: cannot be reached", 20000)), await rowText(page, gone));
+    const noticed = (title, start) => until(() => page.evaluate((t, s) => IRAS.audit.items.some((i) => i.title === t && String(i.detail).startsWith(s)), title, start), 30000, 300);
+    check("and she tells you in plain words", !!(await noticed("Monitor error: QA gone", "The site cannot be reached.")));
+    await setSite("qa-gone.iras-test", "up");
+    await api("POST", "/v1/v5/monitors/" + gone + "/pause");
+    await api("POST", "/v1/v5/monitors/" + gone + "/resume");   // its turn comes at once
+    check("when it comes back, an automatic check says healthy in the list", !!(await rowSays(gone, "website, healthy", 20000)), await rowText(page, gone));
+    check("and she tells you that it is healthy now", !!(await noticed("Monitor changed: QA gone", "It is healthy now.")));
+    await axeRun(page, "Agents screen with watched websites");
+
+    await setSite("qa-shop.iras-test", "down");
+    await api("POST", "/v1/v5/monitors/" + shop + "/check");
+    const small = await openPage(browser, PHONES[0]);
+    await go(small.page, "agents");
+    await until(async () => (await rowText(small.page, shop)).includes("cannot be reached"), 8000, 150);
+    check("on a 360 px phone it says the same and does not scroll sideways", (await rowText(small.page, shop)).includes("problem: cannot be reached") && (await noSideways(small.page)), await rowText(small.page, shop));
+    await small.ctx.close();
+    await ctx.close();
+    for (const id of mine) { try { await api("DELETE", "/v1/v5/monitors/" + id); } catch (e) { /* best effort */ } }
+  });
+
   /* ------------------------------------------------------------ Right now */
   await section("Right now: the card, the switch and what she is given", async () => {
     /* The first checks need a server with no calendar and no reminder at all (earlier sections leave some behind). */
@@ -2871,6 +3022,8 @@ async function voiceTurn(page, kit, o = {}) {
 
     /* nothing is set up yet */
     check("the card is on Home, with its heading", await page.$eval("#rightNow", (e) => e.offsetParent !== null && /^Right now/.test(e.innerText)));
+    // The card is drawn before the list of people has come, so on a slow computer it was read too early. Wait for the list first.
+    await until(() => page.evaluate(() => IRAS.people.all().length > 0), 20000, 150);
     const t0 = await cardRows(page);
     check("it always has the time of day and the clock", /(Morning|Afternoon|Evening|Night) · \d{1,2}:\d{2}/.test(t0.time || ""), t0.time);
     check("with nobody picked it says so and says what it shows", /No one picked/.test(t0.who || "") && /shared with everyone/.test(t0.who || ""), t0.who);

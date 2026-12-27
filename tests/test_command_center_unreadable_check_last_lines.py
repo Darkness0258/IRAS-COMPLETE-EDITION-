@@ -397,8 +397,9 @@ def test_left_behind_and_a_person_s_own_answer_say_what_they_said_before_when_th
     assert line(good, "Left behind") == "[OK] Left behind: Nothing is left behind. Everything private she keeps belongs to someone on her list."
     assert line(good, "Forget completely") == ("[OK] Forget completely: Asked about 1 person. The server answered each time. Forget completely would "
                                                "delete, all together: 3 face pictures, 2 voice recordings and 1 memory. Nothing was deleted.")
-    # a person who has nothing but a name: that one is true, and it is still said (the answer is an object that can be read)
-    names = run_node([{"answers": {PEOPLE: {"people": [{"person_id": "per_a1"}]}, PREVIEW: {}}}])[0]
+    # a person who has nothing but a name: that one is true, and it is still said (the server sends its counts, all 0)
+    bare = {"person_id": "per_a1", "faces": 0, "voices": 0, "memories": 0}
+    names = run_node([{"answers": {PEOPLE: {"people": [{"person_id": "per_a1"}]}, PREVIEW: bare}}])[0]
     assert line(names, "Forget completely").startswith("[OK] Forget completely: Asked about 1 person.")
     assert "nothing but their names" in line(names, "Forget completely")
 
@@ -479,3 +480,44 @@ def test_a_page_does_not_make_the_lines_send_anything():
     [r] = run_node([EVERYTHING])
     assert [f["url"] for f in r["fetches"] if f["method"] == "POST"] == ["https://iras.example.test/v1/tts"]
     assert [f["url"] for f in r["fetches"] if f["method"] != "POST"] == ["https://iras.example.test/health", "https://iras.example.test/ready"]
+
+
+# ---------- V. an answer with none of the server's fields, such as {} (update 25) ----------
+LEFT_CANNOT = "I cannot tell what is left behind. " + SAID
+FORGET_CANNOT = "I cannot tell what Forget completely would delete. " + SAID
+EMPTY_SAYS = {**SAYS, "Left behind": LEFT_CANNOT}
+EVERY_EMPTY = {"health": {"json": {}}, "ready": {"json": {}}, "tts": {"type": "application/json", "size": 3000}, "rightNow": True,
+               "answers": {p: {} for p in ALL_PATHS}}
+
+
+@needs_node
+def test_every_line_says_it_cannot_tell_when_the_answer_is_empty():
+    [r] = run_node([EVERY_EMPTY])
+    for name, sentence in EMPTY_SAYS.items():
+        fix = ADDRESS if name == "Server" else LOGS
+        assert line(r, name) == f"[FAIL] {name}: {sentence}  -> {fix}", (name, line(r, name))
+    for sure in ("IRAS Cloud", "The server accepted your token.", "No AI provider", "No database is set", "Not available", "does not know Voice ID",
+                 "Only old reminder notices", "time zone", "nothing but their names", "Read 0 events"):
+        assert sure not in r["report"], sure
+
+
+@needs_node
+def test_empty_parts_of_an_answer_are_not_sure_either():
+    person = {"people": [{"person_id": "per_a1"}]}
+    status = {"available": True, "feeds": [{"feed_id": "f1", "name": "QA"}]}
+    preview, events, voice, left = run_node([
+        {"answers": {PEOPLE: person, PREVIEW: {}}},
+        {"answers": {"/v1/calendar/status": status, "/v1/calendar/events?days=7": {}}},
+        {"answers": {IDENTITY: {"available": True, "models_ready": True, "people": 1, "voice": {}}}},
+        {"answers": {LEFTOVERS: {"nothing": False}}},
+    ])
+    assert line(preview, "Forget completely") == f"[FAIL] Forget completely: {FORGET_CANNOT}  -> {LOGS}"
+    assert line(events, "Calendar") == f"[FAIL] Calendar: {CALENDAR}  -> {LOGS}"
+    assert line(voice, "Voice ID") == f"[FAIL] Voice ID: {VOICE_ID}  -> {LOGS}"
+    assert line(left, "Left behind") == f"[FAIL] Left behind: {LEFT_CANNOT}  -> {LOGS}"
+
+
+@needs_node
+def test_an_older_server_without_voice_id_is_still_told_apart():
+    [r] = run_node([{"answers": {IDENTITY: {"available": True, "models_ready": True, "people": 1}}}])
+    assert line(r, "Voice ID") == "[WARN] Voice ID: The server does not know Voice ID yet.  -> Deploy the latest update."

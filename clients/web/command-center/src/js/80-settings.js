@@ -59,6 +59,7 @@
       toast(e.target.checked ? "Right now is on." : "Right now is off. No card, and she gets none of these facts.", { icon: "clock" });
     });
     bus.on("people", autoWho);
+    bus.on("peopleUnread", autoWho);
     bus.on("view", (e) => { if (e.view === "settings") autoWho(); });
 
     radios("source").forEach((r) => r.addEventListener("change", () => {

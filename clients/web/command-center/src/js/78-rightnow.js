@@ -33,6 +33,7 @@
   const forChat = () => (enabled() ? { tz: zone(), offset: Number(offset()) } : undefined);
   const connected = () => settings.source === "live" && !!String(settings.server || "").trim() && !!(IRAS.live && IRAS.live.ok);
   const anyone = () => !!(IRAS.people && IRAS.people.all().length);
+  const noList = () => /^(unreadable|error)$/.test(IRAS.people && IRAS.people.unread ? IRAS.people.unread() : "");   // she asked and got no list: not "nobody"
 
   /* who is here, as a short key: facts asked for one person are never shown for another */
   function key() {
@@ -88,7 +89,7 @@
     const w = IRAS.who && IRAS.who.current();
     if (w && w.kind === "guest") return { kind: "who", ic: "shield", label: "Who is here", main: "A guest", sub: "Your private things stay hidden", who: true };
     if (w && w.kind === "person") return { kind: "who", ic: "user", label: "Who is here", main: esc(w.name || "Someone"), sub: esc(HOW[w.via] || ""), who: true };
-    return { kind: "who", ic: "users", label: "Who is here", main: "No one picked", sub: anyone() ? "Showing what is shared with everyone" : "Tap to say who is here", who: true };
+    return { kind: "who", ic: "users", label: "Who is here", main: "No one picked", sub: anyone() ? "Showing what is shared with everyone" : noList() ? "I cannot tell who she knows" : "Tap to say who is here", who: true };
   }
 
   /* the two rows that come from the server */
@@ -170,6 +171,7 @@
   function refresh(force) {
     if (!enabled()) return Promise.resolve();
     if (!connected()) { facts = null; failed = false; render(); return Promise.resolve(); }
+    if (IRAS.people && IRAS.people.load) IRAS.people.load();   // the card says who she knows, so it asks too (not more than every 30 seconds)
     if (pending) { again = true; return pending; }
     if (!force && facts && askedFor === key() && Date.now() - at < FRESH) return Promise.resolve();
     const mine = key();
@@ -208,6 +210,7 @@
     document.addEventListener("click", (e) => { if (open && !e.target.closest("#rightNow, #rnOpen")) fold(false); });
     bus.on("who", () => { render(); refresh(true); });
     bus.on("people", render);
+    bus.on("peopleUnread", render);
     bus.on("sync", (e) => { link = e.state || ""; render(); refresh(true); });
     bus.on("view", (e) => { if (e.view === "home") { render(); refresh(); } else if (open) fold(false); });
     bus.on("setting", (e) => { if (e.key === "rightNow" || e.key === "source" || e.key === "server") { render(); refresh(true); } });

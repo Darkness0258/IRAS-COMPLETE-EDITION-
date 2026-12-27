@@ -1,10 +1,12 @@
 """Test server for browser-test.cjs: the real IRAS server, on a throwaway data folder.
 
-Every route the screens call is the real one. Only four things differ, and only here:
+Every route the screens call is the real one. Only five things differ, and only here:
   - the data folder is new and empty (in the temp folder), so your own data is never touched,
     and no database from your .env is used
   - any https calendar link gives back one small fixed calendar, so nothing is downloaded
   - the model setting is a placeholder, because this test never talks to a model
+  - a website whose name ends in .iras-test is a pretend one: /qa/site makes it "up", "down" or answer
+    with an error code, and watched websites are looked at every 2 seconds when their turn has come
   - four helper routes under /qa/ (they need the same token). She learns how a person likes her to
     talk from chat messages, and this test never talks to a model, so /qa/teach-style teaches a
     style through the same code the chat uses. /qa/style-keys lists the saved style settings, to
@@ -28,6 +30,7 @@ import shutil
 import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 ROOT = pathlib.Path(__file__).resolve().parents[4]
 
@@ -74,6 +77,7 @@ def main() -> None:
         "IRAS_PROVIDER": "openrouter",
         "IRAS_API_KEY": "placeholder-not-a-real-key",
         "IRAS_V5_SCHEDULER_ENABLED": "true",
+        "IRAS_V5_MONITOR_POLL_SECONDS": "2",
         "IRAS_CORS_ORIGINS": "*",
         # An empty value stops a database from your .env being used.
         "DATABASE_URL": "",
@@ -102,6 +106,22 @@ def main() -> None:
     agenda.clean_url = check_link
     agenda.AgendaService.__init__ = init
 
+    import httpx
+
+    sites: dict[str, str] = {}   # pretend website name -> "up", "down" or an error code
+    real_get = httpx.get
+
+    def get_or_pretend(url, *args, **kwargs):  # noqa: ANN001
+        host = urlsplit(str(url)).hostname or ""
+        if not host.endswith(".iras-test"):
+            return real_get(url, *args, **kwargs)
+        mode = sites.get(host, "up")
+        if mode == "down":
+            raise httpx.ConnectError("pretend site: no connection")
+        return httpx.Response(200 if mode == "up" else int(mode), request=httpx.Request("GET", str(url)))
+
+    httpx.get = get_or_pretend
+
     from fastapi import Header, HTTPException
 
     import iras.cloud_api as cloud
@@ -110,6 +130,13 @@ def main() -> None:
     def qa_only(authorization: str | None) -> None:
         if authorization != f"Bearer {token}":
             raise HTTPException(status_code=401, detail="The test token is needed.")
+
+    @app.post("/qa/site")
+    def set_site(body: dict, authorization: str | None = Header(default=None)):
+        """body: { host, mode }. mode is "up", "down" or an error code such as "500"."""
+        qa_only(authorization)
+        sites[str(body["host"])] = str(body["mode"])
+        return {"ok": True}
 
     @app.post("/qa/teach-style")
     def teach_style(body: dict, authorization: str | None = Header(default=None)):

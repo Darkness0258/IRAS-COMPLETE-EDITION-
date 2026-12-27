@@ -17,6 +17,13 @@ class MonitorResult:
     summary: str = ""
 
 
+class Unreachable(Exception):
+    """The watched thing gave no answer at all: a wrong name, no connection, or too slow."""
+
+
+CANNOT_BE_REACHED = "cannot be reached"
+
+
 class ProactiveMonitor:
     """Durable proactive monitor with interval scheduling and transition-only events."""
 
@@ -88,9 +95,14 @@ class ProactiveMonitor:
             failures=int(row.get("failure_count") or 0)+1
             next_check=(datetime.now(timezone.utc)+timedelta(seconds=min(3600,max(60,int(row.get("interval_seconds") or 300)*min(failures,6))))).isoformat()
             err=f"{type(exc).__name__}: {exc}"
-            self.db.execute("UPDATE v5_monitors SET last_checked=?,next_check=?,last_error=?,failure_count=? WHERE monitor_id=?",(utc_now(),next_check,err[:4000],failures,monitor_id))
-            self.bus.publish("monitor.error",monitor_id=monitor_id,name=row["name"],error=err)
-            raise
+            reachable=not isinstance(exc, Unreachable)
+            summary=(str(exc) or type(exc).__name__)[:200] if reachable else CANNOT_BE_REACHED
+            # A failed check is not healthy any more. Before, the old "healthy" stayed and the screen kept saying it.
+            self.db.execute("UPDATE v5_monitors SET last_healthy=0,last_summary=?,last_checked=?,next_check=?,last_error=?,failure_count=? WHERE monitor_id=?",
+                            (summary,utc_now(),next_check,err[:4000],failures,monitor_id))
+            self.bus.publish("monitor.error",monitor_id=monitor_id,name=row["name"],error=err,reachable=reachable)
+            # An answer, not a crash: "Check now" must be able to say what is wrong.
+            return {"monitor_id":monitor_id,"healthy":False,"reachable":reachable,"summary":summary,"error":err}
 
     def due(self) -> list[dict[str, Any]]:
         now=utc_now()

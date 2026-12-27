@@ -57,6 +57,8 @@
      No line may say OK, "skipped" or a made-up cause for a page: that would look fine, or point at the wrong thing, for a wrong address.
      And no line shows the computer's own message for a page ("Cannot read properties of null"): the person cannot do anything with it. */
   const readable = (a) => !!a && typeof a === "object" && !Array.isArray(a);
+  /* A second look: the real server always sends these fields. An answer without them ({} for example) says nothing. */
+  const holdsNone = (a, ...names) => !readable(a) || !names.some((n) => n in a);
   const UNREADABLE = "The server answered, but not in a way I can read.";
   const LOOK_AGAIN = "Look at the Render logs, then check again.";
   const WHICH_PC = "I cannot tell which PC is online. " + UNREADABLE;
@@ -70,6 +72,8 @@
   const DATABASE_UNREADABLE = "I cannot tell if the database is connected. " + UNREADABLE;
   const FACE_UNREADABLE = "I cannot tell if Face ID works. " + UNREADABLE;
   const VOICE_ID_UNREADABLE = "I cannot tell if Voice ID works. " + UNREADABLE;
+  const LEFT_UNREADABLE = "I cannot tell what is left behind. " + UNREADABLE;
+  const FORGET_UNREADABLE = "I cannot tell what Forget completely would delete. " + UNREADABLE;
   const CHECK_ADDRESS = "Check the address in Connection above. A sleeping service takes about a minute to wake, so wait a minute and check again. If it stays, look at the Render logs.";
 
   /* what a failed call usually means, in words you can act on */
@@ -91,6 +95,7 @@
       let j = null;
       try { j = await r.json(); } catch (e) { /* a web page, not data */ }
       if (!readable(j)) return fail(SERVER_UNREADABLE, CHECK_ADDRESS);
+      if (holdsNone(j, "ok", "service")) return fail(SERVER_UNREADABLE, CHECK_ADDRESS);
       return ok((j.service || "IRAS Cloud") + " " + (j.version || "") + " is running" + (j.uptime_seconds != null ? ", up " + upText(j.uptime_seconds) : "") + ".");
     } },
 
@@ -99,12 +104,14 @@
       try { p = await providers(ctx); }
       catch (e) { ctx.tokenBad = true; return fail(e.message, tokenFix(e.message)); }
       if (!readable(p)) return fail(TOKEN_UNREADABLE, LOOK_AGAIN);   // not known: the token is not marked as bad, so the lines after it still ask
+      if (holdsNone(p, "providers", "configured_count")) return fail(TOKEN_UNREADABLE, LOOK_AGAIN);
       return ok("The server accepted your token.");
     } },
 
     { id: "ai", name: "AI", needsToken: true, run: async (ctx) => {
       const p = await providers(ctx);
       if (!readable(p)) return fail(AI_UNREADABLE, LOOK_AGAIN);
+      if (holdsNone(p, "providers", "configured_count")) return fail(AI_UNREADABLE, LOOK_AGAIN);
       const rows = p.providers || [];
       const ready = rows.filter((x) => x.ready).map((x) => x.name);
       if (!p.configured_count && !rows.length) return fail("No AI provider has a key.", "Add an AI key in Render, under Environment (for example GEMINI_API_KEY), and redeploy.");
@@ -118,6 +125,7 @@
       let j = null;
       try { j = await r.json(); } catch (e) { /* a web page, not data */ }
       if (!readable(j)) return fail(DATABASE_UNREADABLE, LOOK_AGAIN);
+      if (holdsNone(j, "database")) return fail(DATABASE_UNREADABLE, LOOK_AGAIN);
       const help = String(j.database_help || "");
       if (j.database === "sqlite-fallback") return fail("The server could not reach your database, so it is using temporary storage.", (help ? help + " " : "") + "Anything saved now is lost when Render restarts. Check DATABASE_URL in Render.");
       if (j.database === "postgres" && j.database_ok) return ok("Your database (Postgres, for example Supabase) is connected.");
@@ -147,6 +155,7 @@
     { id: "face", name: "Face ID", needsToken: true, run: async (ctx) => {
       const s = await identity(ctx);
       if (!readable(s)) return fail(FACE_UNREADABLE, LOOK_AGAIN);
+      if (holdsNone(s, "available")) return fail(FACE_UNREADABLE, LOOK_AGAIN);
       if (!s.available) return fail("Not available. " + (s.reason || ""), "These need numpy, onnxruntime and OpenCV on the server. Look at the Render build log for the install step.");
       return s.models_ready ? ok("Ready. " + (s.people || 0) + " " + ((s.people || 0) === 1 ? "person is" : "people are") + " known.") : warn("Ready, but the face models are not downloaded yet.", "The first picture downloads about 15 MB. After each Render restart it downloads again.");
     } },
@@ -154,7 +163,9 @@
     { id: "voiceid", name: "Voice ID", needsToken: true, run: async (ctx) => {
       const s = await identity(ctx);
       if (!readable(s)) return fail(VOICE_ID_UNREADABLE, LOOK_AGAIN);
+      if (holdsNone(s, "voice", "available")) return fail(VOICE_ID_UNREADABLE, LOOK_AGAIN);
       if (!s.voice) return warn("The server does not know Voice ID yet.", "Deploy the latest update.");
+      if (holdsNone(s.voice, "available")) return fail(VOICE_ID_UNREADABLE, LOOK_AGAIN);
       if (!s.voice.available) return fail("Not available. " + (s.voice.reason || ""), "It needs numpy and onnxruntime on the server. Look at the Render build log.");
       const during = IRAS.autoid ? " Voice check while you talk: " + IRAS.autoid.hint() : "";
       return s.voice.models_ready ? ok("Ready." + during) : warn("Ready, but the voice model is not downloaded yet.", "The first recording downloads about 26 MB. After each Render restart it downloads again.");
@@ -170,6 +181,7 @@
         throw e;
       }
       if (!readable(p)) return fail(UNREADABLE, LOOK_AGAIN);
+      if (holdsNone(p, "nothing")) return fail(LEFT_UNREADABLE, LOOK_AGAIN);
       if (p.nothing) return ok("Nothing is left behind. Everything private she keeps belongs to someone on her list.");
       const n = (k) => Number(p[k]) || 0, people = n("people"), things = [];
       if (n("memories")) things.push(count(n("memories"), "memory", "memories"));
@@ -180,6 +192,7 @@
       if (n("phone_messages")) things.push(count(n("phone_messages"), "phone message", "phone messages"));
       if (n("notices")) things.push(count(n("notices"), "old reminder notice", "old reminder notices"));
       if (n("styles")) things.push("how she talked to " + count(n("styles"), "person", "people"));
+      if (!things.length) return fail(LEFT_UNREADABLE, LOOK_AGAIN);   // something is left, but the answer does not say what
       return warn((people ? "She still keeps things for " + count(people, "person who is", "people who are") + " not on her list any more: " : "Only old reminder notices are left: ") + joined(things) + ".",
         "Open Identity, look at the card \"Left behind by people she forgot before\", and press Clean up if the numbers are what you expect. If they surprise you, do not press it, and tell me.");
     } },
@@ -202,6 +215,7 @@
             "Look at the Render logs. Until this works, the button Forget completely cannot ask its question, so it deletes nothing.");
         }
         if (!readable(plan)) return fail(UNREADABLE, LOOK_AGAIN);
+        if (holdsNone(plan, "faces", "voices", "memories")) return fail(FORGET_UNREADABLE, LOOK_AGAIN);
         answered += 1;
         const n = (k) => Number(plan[k]) || 0;
         sum.faces += n("faces"); sum.voices += n("voices"); sum.memories += n("memories"); sum.facts += n("facts");
@@ -225,12 +239,14 @@
     { id: "calendar", name: "Calendar", needsToken: true, run: async () => {
       const s = await IRAS.api("/v1/calendar/status");
       if (!readable(s)) return fail(CALENDAR_UNREADABLE, LOOK_AGAIN);
+      if (holdsNone(s, "available")) return fail(CALENDAR_UNREADABLE, LOOK_AGAIN);
       if (!s.available) return fail("Not available. " + (s.reason || ""), "Look at the Render build log and the server logs.");
       const feeds = s.feeds || [];
       if (!feeds.length) return warn("No calendar is linked yet.", "Open Agents, then Calendar, and paste your private iCal link.");
       const bad = feeds.find((f) => f.last_error);
       const e = await IRAS.api("/v1/calendar/events?days=7");
       if (!readable(e)) return fail(CALENDAR_UNREADABLE, LOOK_AGAIN);
+      if (holdsNone(e, "events")) return fail(CALENDAR_UNREADABLE, LOOK_AGAIN);
       const problems = e.problems || [];
       if (problems.length) return warn("Could not read your calendar: " + String(problems[0].message || problems[0]).slice(0, 160), "Use the private iCal address from your calendar's settings, not the page link. Then add it again.");
       if (bad) return warn("The last sync of " + (bad.name || "a calendar") + " failed: " + String(bad.last_error).slice(0, 140), "Press sync in Agents, Calendar. If it keeps failing, add the link again.");
@@ -246,6 +262,7 @@
         throw e;
       }
       if (!readable(f)) return fail(RIGHT_NOW_UNREADABLE, LOOK_AGAIN);
+      if (holdsNone(f, "now", "clock", "who", "calendar", "reminders")) return fail(RIGHT_NOW_UNREADABLE, LOOK_AGAIN);
       if (!f.clock) return warn("The server could not read this device's time zone, so she has no time of day.", "Reload the page and check again.");
       const guest = f.who && f.who.kind === "guest";
       const as = guest ? "a guest (only the time of day is given)" : f.who && f.who.kind === "person" ? "the person who is here" : "nobody in particular (shared things only)";

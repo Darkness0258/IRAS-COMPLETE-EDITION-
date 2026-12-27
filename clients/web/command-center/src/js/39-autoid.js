@@ -56,6 +56,7 @@
 
   const UNREADABLE = "The server answered, but not in a way I can read.";
   const CANNOT_TELL = "I cannot tell whose voice it was. " + UNREADABLE;
+  const CANNOT_LEARNED = "I cannot tell if she has learned a voice.";
   const readable = (a) => !!a && typeof a === "object" && !Array.isArray(a);   // IRAS.api gives back null for "OK, but a web page", and in JavaScript a JSON list is an object too
   const understood = (a) => readable(a) && ("verdict" in a || "heard" in a || "match" in a);   // the server always says one of these (an older one: heard and match); a page, a list or {} says none
 
@@ -91,7 +92,11 @@
     if (!enabled()) return "Off. She learns who is speaking only when you press “Who is speaking?” or pick a person.";
     const a = available();
     if (!a.ok) return "On, but it cannot work now. " + a.why;
-    if (!IRAS.people || !IRAS.people.withVoice()) return "On. Teach her a voice on the Identity screen first, then she can tell who is speaking.";
+    if (!IRAS.people || !IRAS.people.withVoice()) {
+      const why = IRAS.people && IRAS.people.unread ? IRAS.people.unread() : "";   // no list of people is not "no taught voice"
+      if (why) return "On. " + CANNOT_LEARNED + (why === "unreadable" ? " " + UNREADABLE : why === "error" ? " I could not get the list of people." : "");
+      return "On. Teach her a voice on the Identity screen first, then she can tell who is speaking.";
+    }
     return "On. While you talk to her, she checks whose voice it is and sets Who is here by herself.";
   }
 

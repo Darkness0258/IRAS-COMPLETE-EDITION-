@@ -6,6 +6,36 @@
 3. Render rebuilds (the first build is longer, it installs the Face ID and calendar packages). Then open the site and press Ctrl+F5.
 4. This push does not start the Android or Windows builds, because nothing in them changed. The phone and PC apps show the same screen, so they get the new screens as soon as Render is live.
 
+## A website that is down no longer says "healthy", and three more fixes (new, update 25)
+
+- **Update 24 is already pushed, so this zip only adds update 25 on top.** It holds all 4 fixes. (The zip is the whole project, as always.)
+- **1. A watched website that is down** (`monitoring.py`, `runtime.py`, `60-agents.js`):
+  - The list says **problem: cannot be reached**. Before, it said **healthy** (or **not checked yet** for a site that was never reached).
+  - **Check now** says **Checked. The site cannot be reached.** Before, it said **Could not do that** (server error 500).
+  - After an automatic check she tells you **The site cannot be reached.** Before, it was a computer message (**ConnectError: ...**).
+  - A site that answers with an error code says **problem: it answered with code 500**, not **problem: no answer**.
+  - When it comes back, the list says **healthy**, **Check now** says **Checked. It is healthy now.** and the notice starts with **It is healthy now.** It says "now", not "again", because a site that was never reached before was never healthy.
+  - Other failed checks (an address without `https://`, or a site that redirects forever) no longer keep **healthy** either.
+  - The phone app's notice for a watched site now gets the site's name as its title (before: "IRAS monitor.changed").
+  - As before, a site that keeps failing is checked less often (up to every 30 minutes for the usual 5-minute site). So **healthy** can take that long to come back by itself. **Check now** finds it at once.
+- **2. The first list of people cannot be read** (`36-people.js` and the screens):
+  - **Right now** says **I cannot tell who she knows** (before: **Tap to say who is here**).
+  - The voice check sentence says **On. I cannot tell if she has learned a voice.** and why (before: teach her a voice first).
+  - **Agents** and **Memory** say **Someone (I cannot tell who)** (before: **Someone she no longer knows**).
+  - Also: the boxes where you pick a person show a grey line **I cannot tell who she knows**, instead of only "Everyone".
+  - **Right now** now asks for the list itself (at most every 30 seconds). Before, on a phone with the voice check off, nothing asked while Home was open. When the **Who is here?** window reads the list, every screen gets the names.
+  - A list that was read and is empty still says what it said before (that is true).
+- **3. V, Check everything and `{}`** (`81-check.js`): 10 lines sounded sure for `{}` (for example **IRAS Cloud is running**, **No AI provider has a key**, **Only old reminder notices are left: .**). Now each says it cannot tell.
+  - **I changed 3 old test expectations and 1 old browser check** that asked for the sure answer from a bare `{}`: Right now (the time zone), Forget completely (nothing but their names) and Calendar (0 events). The real server never sends a bare `{}`; where a test needed a true answer, it now sends what the server sends.
+- **4. X, a test** (`browser-test.cjs`): the Right now check now waits for the list of people. With a list slowed by 3 seconds, the old test fails 2 checks and the new one passes 27 of 27.
+- **Found, not fixed (tell me if it is next):**
+  - **Each healthy watched website makes a "Monitor changed" notice on almost every automatic check** (every 5 minutes), because the answer time is compared too (HTTP 200 in 1ms, then in 2ms, is a "change"). With **Speak replies** on (it is on by default) she also reads it out. I saw it with the real server code. The fix is small, in `monitoring.py`.
+- **Files:** `src/iras/v5/monitoring.py`, `runtime.py`; `36-people.js`, `39-autoid.js`, `60-agents.js`, `70-memory.js`, `76-who.js`, `78-rightnow.js`, `80-settings.js`, `81-check.js` and the rebuilt `clients/web/index.html`; `qa/browser-test.cjs`, `qa/test_server.py` (a pretend website, names ending in `.iras-test`); two new test files, `test_website_that_is_down.py` and `test_first_people_list_unread.py`; three older check tests; `TEST-DAY.md`; this file.
+- **My tests:**
+  - Python: **1795 passed**, 2 skipped. The same 42 old tests fail and the same 1 error, by name. 27 are new.
+  - Real Chrome, all your groups, no fails: (1) 128, (2) 33, (3a) 140, (3b) 108, (4) 73, (5) 127, (6) 35, (the people list) 21. On the old code, the new website checks fail 9 of 15.
+- **Not tested:** a real website that is down, a real wrong address, Render while it wakes up, and the phone app with these notices.
+
 ## The Agents buttons no longer say "done" when the server sends a web page (new, update 24)
 
 - **Update 23 is already pushed, so this zip only adds update 24 on top.** The last push also held the update 24 test file without the fix, so 10 tests failed until now.

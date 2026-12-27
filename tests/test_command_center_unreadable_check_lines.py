@@ -228,8 +228,7 @@ def test_a_calendar_that_can_be_read_says_what_it_said_before():
          "[OK] Calendar: Read 1 event in the next 7 days from 1 calendar."),
         ({STATUS: {"available": True, "feeds": feeds + [{"feed_id": "feed_2", "name": "QA two"}]}, EVENTS: {"events": [{}, {}, {}]}},
          "[OK] Calendar: Read 3 events in the next 7 days from 2 calendars."),
-        ({STATUS: {"available": True, "feeds": feeds}, EVENTS: {}},
-         "[OK] Calendar: Read 0 events in the next 7 days from 1 calendar."),
+        # a bare {} for the events moved in update 25: the server always sends the list, so without it she cannot tell
     ]
     results = run_node([{"answers": answers} for answers, _ in cases])
     for (answers, want), r in zip(cases, results):

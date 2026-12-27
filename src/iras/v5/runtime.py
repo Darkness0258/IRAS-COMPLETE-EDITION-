@@ -16,7 +16,7 @@ from .cognitive_core import CognitiveCore
 from .strengthening_core import RC8StrengtheningCore
 from .deliberation import CalmDeliberationEngine
 from .continuity import GoalContinuityEngine
-from .monitoring import ProactiveMonitor, MonitorResult
+from .monitoring import ProactiveMonitor, MonitorResult, Unreachable
 from .visual_agent import AdvancedVisualAgent
 from .browser_agent import DedicatedBrowserAgent
 from .web_access import FullWebAccess
@@ -200,13 +200,18 @@ class V5Runtime:
             if not url.startswith("https://"):
                 raise ValueError("Proactive HTTP monitors require HTTPS.")
             started = time.perf_counter()
-            r = httpx.get(url, timeout=float(config.get("timeout") or 10), follow_redirects=True)
+            try:
+                r = httpx.get(url, timeout=float(config.get("timeout") or 10), follow_redirects=True)
+            except httpx.TransportError as exc:
+                # No answer at all. An error code is an answer, and is handled below.
+                raise Unreachable(f"{type(exc).__name__}: {exc}") from exc
             latency = int((time.perf_counter() - started) * 1000)
             expected = int(config.get("status") or 200)
+            ok = r.status_code == expected
             return MonitorResult(
                 {"status": r.status_code, "latency_ms": latency, "etag": r.headers.get("etag", "")},
-                r.status_code == expected,
-                f"HTTP {r.status_code} in {latency}ms",
+                ok,
+                f"HTTP {r.status_code} in {latency}ms" if ok else f"it answered with code {r.status_code}",
             )
 
         self.monitoring.register_checker("disk", disk)
@@ -230,19 +235,20 @@ class V5Runtime:
     def _notify_monitor_change(self, event) -> None:
         payload = event.payload
         severity = "warning" if not payload.get("healthy", True) else "info"
-        self.notifications.notify(
-            f"Monitor changed: {payload.get('name')}",
-            str(payload.get("summary") or "A monitored condition changed."),
-            severity=severity,
-            channel="browser",
-        )
-        self.mobile.push_event("monitor.changed", payload)
+        title = f"Monitor changed: {payload.get('name')}"
+        body = str(payload.get("summary") or "A monitored condition changed.")
+        if payload.get("health_changed") and payload.get("healthy"):
+            body = f"It is healthy now. {body}"
+        self.notifications.notify(title, body, severity=severity, channel="browser")
+        # The phone app shows "title" and "body".
+        self.mobile.push_event("monitor.changed", {**payload, "title": title, "body": body})
 
     def _notify_monitor_error(self, event) -> None:
         payload = event.payload
+        unreachable = payload.get("reachable") is False
         self.notifications.notify(
             f"Monitor error: {payload.get('name')}",
-            str(payload.get("error") or "Monitor execution failed."),
+            "The site cannot be reached." if unreachable else str(payload.get("error") or "Monitor execution failed."),
             severity="error",
             channel="mobile",
         )

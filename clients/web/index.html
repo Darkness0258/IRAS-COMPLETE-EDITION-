@@ -3906,6 +3906,8 @@ IRAS.closeDialog = closeDialog;
      IRAS.people.load(force)   Promise of the list. It asks the server at most every 30 seconds.
      IRAS.people.use(rows)     a screen that just asked the server for the people hands the answer in, so the rest are up to date at once
      IRAS.people.all()         the list we have right now
+     IRAS.people.unread()      "" once she has read a list. Until then an empty list does not mean "nobody":
+                               "waiting" (no answer yet), "unreadable" (an answer she could not read) or "error"
      IRAS.people.name(id)      the name for a person id, or ""
      IRAS.people.known(id)     true when she knows that person
      IRAS.people.voices(id)    how many voice recordings she has of that person (0 when none)
@@ -3916,7 +3918,8 @@ IRAS.closeDialog = closeDialog;
                                o.prefix    put in front of each person id to make the value
                                o.label     (person) => text   (default: the name)
                                o.selected  the value to mark as chosen
-   Emits the bus event "people" when the list changes.
+   Emits the bus event "people" when the list changes, and also for the first list she reads, even an empty one.
+   Emits "peopleUnread" when she could not get a first list: the screens then say that they cannot tell.
 
    An answer that does not hold a list of people (a web page, which IRAS.api gives back as null, a JSON list,
    {} and so on) changes nothing: the names we had are kept, like on an error, and the next load asks again.
@@ -3925,24 +3928,32 @@ IRAS.closeDialog = closeDialog;
 
 (function () {
   const TTL = 30000;
-  let list = [], at = 0, pending = null;
+  let list = [], at = 0, pending = null, miss = "";   // miss: why she has never been able to read a list ("unreadable" or "error")
 
   const same = (a, b) => a.length === b.length && a.every((p, i) => p.person_id === b[i].person_id && p.name === b[i].name && p.voices === b[i].voices);
 
   function use(rows) {
     if (!Array.isArray(rows)) return list;   // not a list of people: that does not mean "nobody"
     const next = rows.map((p) => ({ person_id: String(p.person_id), name: String(p.name || ""), voices: Math.max(0, Number(p.voices) || 0) }));
-    at = Date.now();
-    if (!same(list, next)) { list = next; bus.emit("people", { count: list.length }); }
+    const first = !at;   // the first list she reads, even an empty one, is news to every screen
+    at = Date.now(); miss = "";
+    if (first || !same(list, next)) { list = next; bus.emit("people", { count: list.length }); }
     return list;
+  }
+
+  /* Only while she has no list at all. Names she read before are kept, so then there is nothing new to say. */
+  function missed(why) {
+    if (at || miss === why) return;
+    miss = why;
+    bus.emit("peopleUnread", { why });
   }
 
   function load(force) {
     if (pending) return pending;
     if (!force && at && Date.now() - at < TTL) return Promise.resolve(list);
     pending = IRAS.api("/v1/identity/people")
-      .then((r) => use(r && r.people))
-      .catch(() => list)   // an older server, or no connection: keep what we had
+      .then((r) => { if (!Array.isArray(r && r.people)) missed("unreadable"); return use(r && r.people); })
+      .catch(() => { missed("error"); return list; })   // an older server, or no connection: keep what we had
       .then((l) => { pending = null; return l; });
     return pending;
   }
@@ -3957,11 +3968,12 @@ IRAS.closeDialog = closeDialog;
   function options(o = {}) {
     const label = o.label || ((p) => p.name);
     const rows = (o.first || []).concat(list.map((p) => [(o.prefix || "") + p.person_id, label(p)]));
-    return rows.map(([v, t]) => `<option value="${esc(v)}"${v === o.selected ? " selected" : ""}>${esc(t)}</option>`).join("");
+    const names = rows.map(([v, t]) => `<option value="${esc(v)}"${v === o.selected ? " selected" : ""}>${esc(t)}</option>`).join("");
+    return names + (miss ? '<option value="?" disabled>I cannot tell who she knows</option>' : "");   // no names is not "nobody"
   }
 
   IRAS.people = {
-    load, use, all: () => list, name: (id) => (find(id) || {}).name || "", known: (id) => !!find(id), here, options,
+    load, use, all: () => list, unread: () => (at ? "" : miss || "waiting"), name: (id) => (find(id) || {}).name || "", known: (id) => !!find(id), here, options,
     voices: (id) => (find(id) || {}).voices || 0,
     withVoice: () => list.filter((p) => p.voices > 0).length,
   };
@@ -4366,6 +4378,7 @@ IRAS.closeDialog = closeDialog;
 
   const UNREADABLE = "The server answered, but not in a way I can read.";
   const CANNOT_TELL = "I cannot tell whose voice it was. " + UNREADABLE;
+  const CANNOT_LEARNED = "I cannot tell if she has learned a voice.";
   const readable = (a) => !!a && typeof a === "object" && !Array.isArray(a);   // IRAS.api gives back null for "OK, but a web page", and in JavaScript a JSON list is an object too
   const understood = (a) => readable(a) && ("verdict" in a || "heard" in a || "match" in a);   // the server always says one of these (an older one: heard and match); a page, a list or {} says none
 
@@ -4401,7 +4414,11 @@ IRAS.closeDialog = closeDialog;
     if (!enabled()) return "Off. She learns who is speaking only when you press “Who is speaking?” or pick a person.";
     const a = available();
     if (!a.ok) return "On, but it cannot work now. " + a.why;
-    if (!IRAS.people || !IRAS.people.withVoice()) return "On. Teach her a voice on the Identity screen first, then she can tell who is speaking.";
+    if (!IRAS.people || !IRAS.people.withVoice()) {
+      const why = IRAS.people && IRAS.people.unread ? IRAS.people.unread() : "";   // no list of people is not "no taught voice"
+      if (why) return "On. " + CANNOT_LEARNED + (why === "unreadable" ? " " + UNREADABLE : why === "error" ? " I could not get the list of people." : "");
+      return "On. Teach her a voice on the Identity screen first, then she can tell who is speaking.";
+    }
     return "On. While you talk to her, she checks whose voice it is and sets Who is here by herself.";
   }
 
@@ -5575,11 +5592,20 @@ IRAS.closeDialog = closeDialog;
   const CANNOT_REMIND_SET = cannotTell("if the reminder was set") + " " + UNREADABLE + LOOK + TRY;
   const CANNOT_CAL_ADD = cannotTell("if the calendar was added") + " " + UNREADABLE + LOOK + TRY;
 
+  /* ---------- a website she watches ---------- */
+  /* A check that did not work keeps its error. An old row can still say healthy next to it, so the error is looked at too. */
+  const isBad = (m) => !!m.last_error || (m.last_healthy != null && !m.last_healthy);
+  const healthOf = (m) => isBad(m) ? "problem: " + String((m.last_healthy ? m.last_error : m.last_summary || m.last_error) || "no answer").slice(0, 60)
+    : m.last_healthy == null ? "not checked yet" : "healthy";
+  const checkedProblem = (r) => r.reachable === false ? "Checked. The site cannot be reached." : "Checked. Problem: " + String(r.summary || "no answer").slice(0, 90);
+
   /* ---------- whose it is ---------- */
   const REMINDER = /^\[reminder(?::([A-Za-z0-9_-]{1,64}))?\][ \t]*/i;   // "[reminder] text", or "[reminder:<person id>] text"
   const reminderOf = (prompt) => { const m = REMINDER.exec(String(prompt || "")); return m ? { owner: m[1] || "", text: String(prompt).slice(m[0].length) } : null; };
   const SOMEONE = "Someone she no longer knows";
-  const whoName = (id) => IRAS.people.name(id) || SOMEONE;
+  const NOT_READ = "Someone (I cannot tell who)";   // she never got the list, so she cannot know that she forgot them
+  const someone = () => (IRAS.people.unread && IRAS.people.unread() ? NOT_READ : SOMEONE);
+  const whoName = (id) => IRAS.people.name(id) || someone();
   const tag = (id, text) => `<span>${icon(id ? "user" : "users", "i-sm")}${esc(text)}</span>`;
   /* A list is only redrawn when it changed, so a choice you are making is not wiped out every 5 seconds. */
   const put = (el, html) => { if (el.__html !== html) { el.__html = html; el.innerHTML = html; } };
@@ -5652,7 +5678,7 @@ IRAS.closeDialog = closeDialog;
     }).join("") : none("No goals yet. Add one and she works toward it."));
     put($("#monitorList"), unread.watching ? none(CANNOT_WATCHING) : mons.length ? mons.map((m) => {
       const on = m.enabled !== false && !m.paused;
-      const health = m.last_healthy == null ? "not checked yet" : m.last_healthy ? "healthy" : "problem: " + String(m.last_error || "no answer").slice(0, 60);
+      const health = healthOf(m);
       return `<div class="routine${on ? "" : " is-off"}"><div><div class="rt-name">${esc(m.name)}</div><div class="rt-desc">${esc(m.kind || "website")}, ${esc(health)}</div></div><div class="rt-actions"><button type="button" class="btn-icon sm" data-check-mon="${esc(m.monitor_id)}" aria-label="Check ${esc(m.name)} now" title="Check now">${icon("play", "i-sm")}</button>${del("data-del-mon", m.monitor_id, m.name)}${sw("data-mon", m.monitor_id, m.name, on)}</div></div>`;
     }).join("") : none("Nothing watched yet. Add a website and she tells you if it breaks."));
     const on = sched.filter((j) => j.enabled && !j.paused).length;
@@ -5699,7 +5725,7 @@ IRAS.closeDialog = closeDialog;
     }).join("");
     const feeds = cal.feeds.map((f) => {
       const owner = f.owner || "";
-      const opts = IRAS.people.options({ first: [["", "Everyone (shared)"]], selected: owner }) + (!owner || IRAS.people.known(owner) ? "" : `<option value="${esc(owner)}" selected>${SOMEONE}</option>`);
+      const opts = IRAS.people.options({ first: [["", "Everyone (shared)"]], selected: owner }) + (!owner || IRAS.people.known(owner) ? "" : `<option value="${esc(owner)}" selected>${someone()}</option>`);
       return `<div class="routine"><div><div class="rt-name">${esc(f.name)}</div><div class="rt-desc">${esc(f.host)}, reminder ${f.lead_minutes} min before${f.last_error ? ". Problem: " + esc(String(f.last_error).slice(0, 80)) : ""}</div></div><div class="rt-actions">${del("data-del-cal", f.feed_id, f.name)}</div>` +
         `<div class="rt-meta"><label class="rt-owner"><span>Whose calendar?<span class="sr-only"> ${esc(f.name)}</span></span><select class="field" data-cal-owner="${esc(f.feed_id)}">${opts}</select></label></div></div>`;
     }).join("");
@@ -5906,8 +5932,11 @@ IRAS.closeDialog = closeDialog;
       const c = e.target.closest("[data-check-mon]"), d = e.target.closest("[data-del-mon]");
       try {
         if (c) {
+          const was = mons.find((m) => m.monitor_id === c.dataset.checkMon), wasBad = !!was && isBad(was);   // looked at before asking: the list can be read again meanwhile
           const r = await post("/v1/v5/monitors/" + encodeURIComponent(c.dataset.checkMon) + "/check");
-          if (readable(r) && typeof r.monitor_id === "string" && r.monitor_id) toast("Checked.", { icon: "check" });
+          if (readable(r) && typeof r.monitor_id === "string" && r.monitor_id && r.healthy === false) toast(checkedProblem(r), { icon: "shield-alert", timeout: 8000 });
+          else if (readable(r) && typeof r.monitor_id === "string" && r.monitor_id && r.healthy === true && wasBad) toast("Checked. It is healthy now.", { icon: "check" });
+          else if (readable(r) && typeof r.monitor_id === "string" && r.monitor_id) toast("Checked.", { icon: "check" });
           else toast(CANNOT_CHECKED, { icon: "cloud-off", timeout: 8000 });
         }
         else if (d && window.confirm("Stop watching this?")) await IRAS.api("/v1/v5/monitors/" + encodeURIComponent(d.dataset.delMon), { method: "DELETE" });
@@ -5917,11 +5946,13 @@ IRAS.closeDialog = closeDialog;
 
     bus.on("view", (e) => { visible = e.view === "agents"; if (visible) { lastSig = ""; refresh(); } });
     bus.on("audit:add", () => { if (visible) renderSide(); });
-    bus.on("people", () => {
+    const namesChanged = () => {
       if ($("#remindDlg").open) remindWho();
       if ($("#calDlg").open) calWho();
       if (visible) { renderSide(); renderCal(); }
-    });
+    };
+    bus.on("people", namesChanged);
+    bus.on("peopleUnread", namesChanged);
     setInterval(() => { if (visible && !document.hidden) refresh(); }, 5000);
   };
 })();
@@ -6160,7 +6191,8 @@ IRAS.closeDialog = closeDialog;
   const isShared = (ns) => !ns || ns === "default" || ns === "shared";
   function ownerName(ns) {
     const id = ownerId(ns);
-    if (id) return IRAS.people.name(id) || "Someone she no longer knows";
+    // "no longer knows" only after she has read the list; without one she cannot tell
+    if (id) return IRAS.people.name(id) || (IRAS.people.unread && IRAS.people.unread() ? "Someone (I cannot tell who)" : "Someone she no longer knows");
     return isShared(ns) ? "Shared" : String(ns);
   }
   const ownerBadge = (ns) => `<small class="badge owner ${isShared(ns) ? "plain" : "accent"}">${icon(ownerId(ns) ? "user" : "users", "i-sm")}${esc(ownerName(ns))}</small>`;
@@ -6453,7 +6485,9 @@ IRAS.closeDialog = closeDialog;
   });
   $("#memFilter").addEventListener("change", () => loadReal(query));
   $("#memWhose").addEventListener("change", () => { whoseTouched = true; whoseHint(); });
-  bus.on("people", () => { const fellBack = buildSelects(); renderCard(); renderList(); if (fellBack) loadReal(query); });
+  const namesChanged = () => { const fellBack = buildSelects(); renderCard(); renderList(); if (fellBack) loadReal(query); };
+  bus.on("people", namesChanged);
+  bus.on("peopleUnread", namesChanged);
   bus.on("who", () => { if (!whoseTouched) pickWhose(); });
   $$("input[name='memView']").forEach((r) => r.addEventListener("change", () => {
     const list = r.value === "list";
@@ -7350,6 +7384,7 @@ IRAS.closeDialog = closeDialog;
       const r = await IRAS.api("/v1/identity/people");
       if (!readable(r) || !Array.isArray(r.people)) { people = []; drawList(CANNOT_LIST); return; }   // a page, a list or {} is not "nobody": she cannot tell
       people = r.people;
+      if (IRAS.people && IRAS.people.use) IRAS.people.use(r.people);   // the other screens know the names now too
       drawList(people.length ? "" : "She does not know anyone yet. Teach her a face or a voice on the Identity screen.");
     } catch (e) {
       people = [];
@@ -7987,6 +8022,7 @@ IRAS.closeDialog = closeDialog;
   const forChat = () => (enabled() ? { tz: zone(), offset: Number(offset()) } : undefined);
   const connected = () => settings.source === "live" && !!String(settings.server || "").trim() && !!(IRAS.live && IRAS.live.ok);
   const anyone = () => !!(IRAS.people && IRAS.people.all().length);
+  const noList = () => /^(unreadable|error)$/.test(IRAS.people && IRAS.people.unread ? IRAS.people.unread() : "");   // she asked and got no list: not "nobody"
 
   /* who is here, as a short key: facts asked for one person are never shown for another */
   function key() {
@@ -8042,7 +8078,7 @@ IRAS.closeDialog = closeDialog;
     const w = IRAS.who && IRAS.who.current();
     if (w && w.kind === "guest") return { kind: "who", ic: "shield", label: "Who is here", main: "A guest", sub: "Your private things stay hidden", who: true };
     if (w && w.kind === "person") return { kind: "who", ic: "user", label: "Who is here", main: esc(w.name || "Someone"), sub: esc(HOW[w.via] || ""), who: true };
-    return { kind: "who", ic: "users", label: "Who is here", main: "No one picked", sub: anyone() ? "Showing what is shared with everyone" : "Tap to say who is here", who: true };
+    return { kind: "who", ic: "users", label: "Who is here", main: "No one picked", sub: anyone() ? "Showing what is shared with everyone" : noList() ? "I cannot tell who she knows" : "Tap to say who is here", who: true };
   }
 
   /* the two rows that come from the server */
@@ -8124,6 +8160,7 @@ IRAS.closeDialog = closeDialog;
   function refresh(force) {
     if (!enabled()) return Promise.resolve();
     if (!connected()) { facts = null; failed = false; render(); return Promise.resolve(); }
+    if (IRAS.people && IRAS.people.load) IRAS.people.load();   // the card says who she knows, so it asks too (not more than every 30 seconds)
     if (pending) { again = true; return pending; }
     if (!force && facts && askedFor === key() && Date.now() - at < FRESH) return Promise.resolve();
     const mine = key();
@@ -8162,6 +8199,7 @@ IRAS.closeDialog = closeDialog;
     document.addEventListener("click", (e) => { if (open && !e.target.closest("#rightNow, #rnOpen")) fold(false); });
     bus.on("who", () => { render(); refresh(true); });
     bus.on("people", render);
+    bus.on("peopleUnread", render);
     bus.on("sync", (e) => { link = e.state || ""; render(); refresh(true); });
     bus.on("view", (e) => { if (e.view === "home") { render(); refresh(); } else if (open) fold(false); });
     bus.on("setting", (e) => { if (e.key === "rightNow" || e.key === "source" || e.key === "server") { render(); refresh(true); } });
@@ -8234,6 +8272,7 @@ IRAS.closeDialog = closeDialog;
       toast(e.target.checked ? "Right now is on." : "Right now is off. No card, and she gets none of these facts.", { icon: "clock" });
     });
     bus.on("people", autoWho);
+    bus.on("peopleUnread", autoWho);
     bus.on("view", (e) => { if (e.view === "settings") autoWho(); });
 
     radios("source").forEach((r) => r.addEventListener("change", () => {
@@ -8349,6 +8388,8 @@ IRAS.closeDialog = closeDialog;
      No line may say OK, "skipped" or a made-up cause for a page: that would look fine, or point at the wrong thing, for a wrong address.
      And no line shows the computer's own message for a page ("Cannot read properties of null"): the person cannot do anything with it. */
   const readable = (a) => !!a && typeof a === "object" && !Array.isArray(a);
+  /* A second look: the real server always sends these fields. An answer without them ({} for example) says nothing. */
+  const holdsNone = (a, ...names) => !readable(a) || !names.some((n) => n in a);
   const UNREADABLE = "The server answered, but not in a way I can read.";
   const LOOK_AGAIN = "Look at the Render logs, then check again.";
   const WHICH_PC = "I cannot tell which PC is online. " + UNREADABLE;
@@ -8362,6 +8403,8 @@ IRAS.closeDialog = closeDialog;
   const DATABASE_UNREADABLE = "I cannot tell if the database is connected. " + UNREADABLE;
   const FACE_UNREADABLE = "I cannot tell if Face ID works. " + UNREADABLE;
   const VOICE_ID_UNREADABLE = "I cannot tell if Voice ID works. " + UNREADABLE;
+  const LEFT_UNREADABLE = "I cannot tell what is left behind. " + UNREADABLE;
+  const FORGET_UNREADABLE = "I cannot tell what Forget completely would delete. " + UNREADABLE;
   const CHECK_ADDRESS = "Check the address in Connection above. A sleeping service takes about a minute to wake, so wait a minute and check again. If it stays, look at the Render logs.";
 
   /* what a failed call usually means, in words you can act on */
@@ -8383,6 +8426,7 @@ IRAS.closeDialog = closeDialog;
       let j = null;
       try { j = await r.json(); } catch (e) { /* a web page, not data */ }
       if (!readable(j)) return fail(SERVER_UNREADABLE, CHECK_ADDRESS);
+      if (holdsNone(j, "ok", "service")) return fail(SERVER_UNREADABLE, CHECK_ADDRESS);
       return ok((j.service || "IRAS Cloud") + " " + (j.version || "") + " is running" + (j.uptime_seconds != null ? ", up " + upText(j.uptime_seconds) : "") + ".");
     } },
 
@@ -8391,12 +8435,14 @@ IRAS.closeDialog = closeDialog;
       try { p = await providers(ctx); }
       catch (e) { ctx.tokenBad = true; return fail(e.message, tokenFix(e.message)); }
       if (!readable(p)) return fail(TOKEN_UNREADABLE, LOOK_AGAIN);   // not known: the token is not marked as bad, so the lines after it still ask
+      if (holdsNone(p, "providers", "configured_count")) return fail(TOKEN_UNREADABLE, LOOK_AGAIN);
       return ok("The server accepted your token.");
     } },
 
     { id: "ai", name: "AI", needsToken: true, run: async (ctx) => {
       const p = await providers(ctx);
       if (!readable(p)) return fail(AI_UNREADABLE, LOOK_AGAIN);
+      if (holdsNone(p, "providers", "configured_count")) return fail(AI_UNREADABLE, LOOK_AGAIN);
       const rows = p.providers || [];
       const ready = rows.filter((x) => x.ready).map((x) => x.name);
       if (!p.configured_count && !rows.length) return fail("No AI provider has a key.", "Add an AI key in Render, under Environment (for example GEMINI_API_KEY), and redeploy.");
@@ -8410,6 +8456,7 @@ IRAS.closeDialog = closeDialog;
       let j = null;
       try { j = await r.json(); } catch (e) { /* a web page, not data */ }
       if (!readable(j)) return fail(DATABASE_UNREADABLE, LOOK_AGAIN);
+      if (holdsNone(j, "database")) return fail(DATABASE_UNREADABLE, LOOK_AGAIN);
       const help = String(j.database_help || "");
       if (j.database === "sqlite-fallback") return fail("The server could not reach your database, so it is using temporary storage.", (help ? help + " " : "") + "Anything saved now is lost when Render restarts. Check DATABASE_URL in Render.");
       if (j.database === "postgres" && j.database_ok) return ok("Your database (Postgres, for example Supabase) is connected.");
@@ -8439,6 +8486,7 @@ IRAS.closeDialog = closeDialog;
     { id: "face", name: "Face ID", needsToken: true, run: async (ctx) => {
       const s = await identity(ctx);
       if (!readable(s)) return fail(FACE_UNREADABLE, LOOK_AGAIN);
+      if (holdsNone(s, "available")) return fail(FACE_UNREADABLE, LOOK_AGAIN);
       if (!s.available) return fail("Not available. " + (s.reason || ""), "These need numpy, onnxruntime and OpenCV on the server. Look at the Render build log for the install step.");
       return s.models_ready ? ok("Ready. " + (s.people || 0) + " " + ((s.people || 0) === 1 ? "person is" : "people are") + " known.") : warn("Ready, but the face models are not downloaded yet.", "The first picture downloads about 15 MB. After each Render restart it downloads again.");
     } },
@@ -8446,7 +8494,9 @@ IRAS.closeDialog = closeDialog;
     { id: "voiceid", name: "Voice ID", needsToken: true, run: async (ctx) => {
       const s = await identity(ctx);
       if (!readable(s)) return fail(VOICE_ID_UNREADABLE, LOOK_AGAIN);
+      if (holdsNone(s, "voice", "available")) return fail(VOICE_ID_UNREADABLE, LOOK_AGAIN);
       if (!s.voice) return warn("The server does not know Voice ID yet.", "Deploy the latest update.");
+      if (holdsNone(s.voice, "available")) return fail(VOICE_ID_UNREADABLE, LOOK_AGAIN);
       if (!s.voice.available) return fail("Not available. " + (s.voice.reason || ""), "It needs numpy and onnxruntime on the server. Look at the Render build log.");
       const during = IRAS.autoid ? " Voice check while you talk: " + IRAS.autoid.hint() : "";
       return s.voice.models_ready ? ok("Ready." + during) : warn("Ready, but the voice model is not downloaded yet.", "The first recording downloads about 26 MB. After each Render restart it downloads again.");
@@ -8462,6 +8512,7 @@ IRAS.closeDialog = closeDialog;
         throw e;
       }
       if (!readable(p)) return fail(UNREADABLE, LOOK_AGAIN);
+      if (holdsNone(p, "nothing")) return fail(LEFT_UNREADABLE, LOOK_AGAIN);
       if (p.nothing) return ok("Nothing is left behind. Everything private she keeps belongs to someone on her list.");
       const n = (k) => Number(p[k]) || 0, people = n("people"), things = [];
       if (n("memories")) things.push(count(n("memories"), "memory", "memories"));
@@ -8472,6 +8523,7 @@ IRAS.closeDialog = closeDialog;
       if (n("phone_messages")) things.push(count(n("phone_messages"), "phone message", "phone messages"));
       if (n("notices")) things.push(count(n("notices"), "old reminder notice", "old reminder notices"));
       if (n("styles")) things.push("how she talked to " + count(n("styles"), "person", "people"));
+      if (!things.length) return fail(LEFT_UNREADABLE, LOOK_AGAIN);   // something is left, but the answer does not say what
       return warn((people ? "She still keeps things for " + count(people, "person who is", "people who are") + " not on her list any more: " : "Only old reminder notices are left: ") + joined(things) + ".",
         "Open Identity, look at the card \"Left behind by people she forgot before\", and press Clean up if the numbers are what you expect. If they surprise you, do not press it, and tell me.");
     } },
@@ -8494,6 +8546,7 @@ IRAS.closeDialog = closeDialog;
             "Look at the Render logs. Until this works, the button Forget completely cannot ask its question, so it deletes nothing.");
         }
         if (!readable(plan)) return fail(UNREADABLE, LOOK_AGAIN);
+        if (holdsNone(plan, "faces", "voices", "memories")) return fail(FORGET_UNREADABLE, LOOK_AGAIN);
         answered += 1;
         const n = (k) => Number(plan[k]) || 0;
         sum.faces += n("faces"); sum.voices += n("voices"); sum.memories += n("memories"); sum.facts += n("facts");
@@ -8517,12 +8570,14 @@ IRAS.closeDialog = closeDialog;
     { id: "calendar", name: "Calendar", needsToken: true, run: async () => {
       const s = await IRAS.api("/v1/calendar/status");
       if (!readable(s)) return fail(CALENDAR_UNREADABLE, LOOK_AGAIN);
+      if (holdsNone(s, "available")) return fail(CALENDAR_UNREADABLE, LOOK_AGAIN);
       if (!s.available) return fail("Not available. " + (s.reason || ""), "Look at the Render build log and the server logs.");
       const feeds = s.feeds || [];
       if (!feeds.length) return warn("No calendar is linked yet.", "Open Agents, then Calendar, and paste your private iCal link.");
       const bad = feeds.find((f) => f.last_error);
       const e = await IRAS.api("/v1/calendar/events?days=7");
       if (!readable(e)) return fail(CALENDAR_UNREADABLE, LOOK_AGAIN);
+      if (holdsNone(e, "events")) return fail(CALENDAR_UNREADABLE, LOOK_AGAIN);
       const problems = e.problems || [];
       if (problems.length) return warn("Could not read your calendar: " + String(problems[0].message || problems[0]).slice(0, 160), "Use the private iCal address from your calendar's settings, not the page link. Then add it again.");
       if (bad) return warn("The last sync of " + (bad.name || "a calendar") + " failed: " + String(bad.last_error).slice(0, 140), "Press sync in Agents, Calendar. If it keeps failing, add the link again.");
@@ -8538,6 +8593,7 @@ IRAS.closeDialog = closeDialog;
         throw e;
       }
       if (!readable(f)) return fail(RIGHT_NOW_UNREADABLE, LOOK_AGAIN);
+      if (holdsNone(f, "now", "clock", "who", "calendar", "reminders")) return fail(RIGHT_NOW_UNREADABLE, LOOK_AGAIN);
       if (!f.clock) return warn("The server could not read this device's time zone, so she has no time of day.", "Reload the page and check again.");
       const guest = f.who && f.who.kind === "guest";
       const as = guest ? "a guest (only the time of day is given)" : f.who && f.who.kind === "person" ? "the person who is here" : "nobody in particular (shared things only)";
