@@ -12,6 +12,9 @@ on:
       - "pyproject.toml"
       - ".github/workflows/build-windows-exe.yml"
 
+permissions:
+  contents: read
+
 jobs:
   exe:
     runs-on: windows-latest
@@ -38,6 +41,14 @@ jobs:
           --collect-all faster_whisper
           --collect-all ctranslate2
           src/iras/remote_desktop.py
+
+      - name: Verify executable
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist/IRAS.exe")) {
+            throw "IRAS executable was not generated."
+          }
+          Get-Item "dist/IRAS.exe" | Select-Object Name, Length
 
       - uses: actions/upload-artifact@v4
         with:

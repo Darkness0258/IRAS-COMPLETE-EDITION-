@@ -8,6 +8,9 @@ on:
       - "clients/android/**"
       - ".github/workflows/build-android-apk.yml"
 
+permissions:
+  contents: read
+
 jobs:
   apk:
     runs-on: ubuntu-latest
