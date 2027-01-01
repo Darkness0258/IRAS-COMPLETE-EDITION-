@@ -13,7 +13,7 @@ def test_windows_cloud_client_has_real_voice_io():
 
 def test_android_requests_mic_and_has_native_tts_fallback():
     text = Path(
-        "clients/android/app/src/main/java/com/darkness/iras/MainActivity.java"
+        "clients/android/app/src/main/java/com/darkness/iras/ClassicActivity.java"
     ).read_text(encoding="utf-8")
     assert "initLocalTts();" in text
     assert "TextToSpeech localTts" in text
@@ -25,7 +25,7 @@ def test_android_requests_mic_and_has_native_tts_fallback():
 
 def test_android_cloud_registration_matches_rc12():
     text = Path(
-        "clients/android/app/src/main/java/com/darkness/iras/MainActivity.java"
+        "clients/android/app/src/main/java/com/darkness/iras/ClassicActivity.java"
     ).read_text(encoding="utf-8")
     assert 'registration.put("app_version", "5.0.0-rc12");' in text
 
@@ -56,7 +56,7 @@ def test_cli_module_executes_main_and_desktop_uses_configured_profile():
 def test_web_and_android_report_current_rc12_version():
     web = Path("clients/web/index.html").read_text(encoding="utf-8")
     android = Path(
-        "clients/android/app/src/main/java/com/darkness/iras/MainActivity.java"
+        "clients/android/app/src/main/java/com/darkness/iras/ClassicActivity.java"
     ).read_text(encoding="utf-8")
     assert 'app_version:"5.0.0-rc12"' in web
     assert 'registration.put("app_version", "5.0.0-rc12");' in android
@@ -64,7 +64,7 @@ def test_web_and_android_report_current_rc12_version():
 
 def test_android_stops_recognition_during_playback_and_restarts_afterward():
     text = Path(
-        "clients/android/app/src/main/java/com/darkness/iras/MainActivity.java"
+        "clients/android/app/src/main/java/com/darkness/iras/ClassicActivity.java"
     ).read_text(encoding="utf-8")
     play_voice = text.split("private void playVoice(", 1)[1].split(
         "private void stopVoice()", 1
@@ -107,7 +107,7 @@ def test_android_manifest_declares_speech_and_tts_service_queries():
 
 def test_voice_preferences_persist_in_android_and_web_clients():
     android = Path(
-        "clients/android/app/src/main/java/com/darkness/iras/MainActivity.java"
+        "clients/android/app/src/main/java/com/darkness/iras/ClassicActivity.java"
     ).read_text(encoding="utf-8")
     web = Path("clients/web/index.html").read_text(encoding="utf-8")
     assert '.putString(\n                            "speech_language",' in android

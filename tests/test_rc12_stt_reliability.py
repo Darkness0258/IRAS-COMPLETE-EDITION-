@@ -180,7 +180,7 @@ def test_android_hands_free_has_language_detection_and_retry_cycle():
     from pathlib import Path
 
     text = Path(
-        "clients/android/app/src/main/java/com/darkness/iras/MainActivity.java"
+        "clients/android/app/src/main/java/com/darkness/iras/ClassicActivity.java"
     ).read_text(encoding="utf-8")
     assert 'candidates.add("en-IN");' in text
     assert 'candidates.add("ur-PK");' in text

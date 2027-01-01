@@ -85,7 +85,7 @@ def test_cloud_source_exposes_cross_client_contract():
 def test_windows_web_android_all_join_cloud_workspace():
     root = Path(__file__).resolve().parents[1]
     web = (root / "clients" / "web" / "index.html").read_text(encoding="utf-8")
-    android = (root / "clients" / "android" / "app" / "src" / "main" / "java" / "com" / "darkness" / "iras" / "MainActivity.java").read_text(encoding="utf-8")
+    android = (root / "clients" / "android" / "app" / "src" / "main" / "java" / "com" / "darkness" / "iras" / "ClassicActivity.java").read_text(encoding="utf-8")
     pc = (root / "src" / "iras" / "cloud_client.py").read_text(encoding="utf-8")
     project = (root / "pyproject.toml").read_text(encoding="utf-8")
 
@@ -137,7 +137,7 @@ def test_agent_accepts_request_scoped_cloud_history_override():
 def test_web_and_android_poll_cloud_for_cross_device_updates():
     root = Path(__file__).resolve().parents[1]
     web = (root / "clients" / "web" / "index.html").read_text(encoding="utf-8")
-    android = (root / "clients" / "android" / "app" / "src" / "main" / "java" / "com" / "darkness" / "iras" / "MainActivity.java").read_text(encoding="utf-8")
+    android = (root / "clients" / "android" / "app" / "src" / "main" / "java" / "com" / "darkness" / "iras" / "ClassicActivity.java").read_text(encoding="utf-8")
     assert "syncCloudMessages" in web
     assert "setInterval(()=>syncCloudMessages" in web
     assert "assistant_message_id" in web

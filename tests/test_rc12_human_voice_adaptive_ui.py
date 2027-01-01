@@ -98,7 +98,7 @@ def test_android_ui_has_human_voice_surface_and_profile_request():
         / "com"
         / "darkness"
         / "iras"
-        / "MainActivity.java"
+        / "ClassicActivity.java"
     ).read_text(encoding="utf-8")
     for marker in (
         "IRAS HUMAN  ·  READY",

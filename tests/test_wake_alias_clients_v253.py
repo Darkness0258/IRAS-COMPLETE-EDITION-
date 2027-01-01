@@ -34,7 +34,7 @@ def test_android_supports_extra_wake_aliases():
         / "com"
         / "darkness"
         / "iras"
-        / "MainActivity.java"
+        / "ClassicActivity.java"
     ).read_text(
         encoding="utf-8"
     )

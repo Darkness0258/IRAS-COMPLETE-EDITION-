@@ -89,7 +89,7 @@ def test_web_separates_recognition_from_roman_urdu_fallback_tts():
 
 def test_android_separates_recognition_from_local_tts():
     text = Path(
-        "clients/android/app/src/main/java/com/darkness/iras/MainActivity.java"
+        "clients/android/app/src/main/java/com/darkness/iras/ClassicActivity.java"
     ).read_text(encoding="utf-8")
     assert 'candidates.add("en-IN");' in text
     assert 'candidates.add("ur-PK");' in text

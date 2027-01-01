@@ -142,7 +142,7 @@ def test_cloud_api_has_full_android_companion_contract():
 
 def test_android_rc3_companion_is_not_chat_only():
     root = Path(__file__).resolve().parents[1]
-    java = (root / "clients" / "android" / "app" / "src" / "main" / "java" / "com" / "darkness" / "iras" / "MainActivity.java").read_text(encoding="utf-8")
+    java = (root / "clients" / "android" / "app" / "src" / "main" / "java" / "com" / "darkness" / "iras" / "ClassicActivity.java").read_text(encoding="utf-8")
     gradle = (root / "clients" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
     manifest = (root / "clients" / "android" / "app" / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8")
     assert '/v1/v5/mobile/register' in java

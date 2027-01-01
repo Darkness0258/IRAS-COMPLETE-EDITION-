@@ -32,7 +32,7 @@ def test_android_uses_adaptive_tonal_ui_and_motion():
         / "com"
         / "darkness"
         / "iras"
-        / "MainActivity.java"
+        / "ClassicActivity.java"
     ).read_text(encoding="utf-8")
     for marker in (
         "GradientDrawable",
@@ -82,7 +82,7 @@ def test_user_supplied_iras_logo_is_packaged_across_clients():
     assert (ROOT / "src" / "iras" / "assets" / "iras-logo.png").is_file()
     assert (ROOT / "clients" / "android" / "app" / "src" / "main" / "res" / "drawable-nodpi" / "iras_logo.png").is_file()
     web = (ROOT / "clients" / "web" / "index.html").read_text(encoding="utf-8")
-    android = (ROOT / "clients" / "android" / "app" / "src" / "main" / "java" / "com" / "darkness" / "iras" / "MainActivity.java").read_text(encoding="utf-8")
+    android = (ROOT / "clients" / "android" / "app" / "src" / "main" / "java" / "com" / "darkness" / "iras" / "ClassicActivity.java").read_text(encoding="utf-8")
     desktop = (ROOT / "src" / "iras" / "desktop.py").read_text(encoding="utf-8")
     assert "/app/iras-logo.png" in web
     assert "R.drawable.iras_logo" in android

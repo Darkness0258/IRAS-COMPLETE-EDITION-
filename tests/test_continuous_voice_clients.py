@@ -33,7 +33,7 @@ def test_android_has_foreground_handsfree_mode():
         / "com"
         / "darkness"
         / "iras"
-        / "MainActivity.java"
+        / "ClassicActivity.java"
     ).read_text(
         encoding="utf-8"
     )
