@@ -11,7 +11,7 @@ def test_web_supports_extra_wake_aliases():
         ROOT
         / "clients"
         / "web"
-        / "index.html"
+        / "classic" / "index.html"
     ).read_text(
         encoding="utf-8"
     )

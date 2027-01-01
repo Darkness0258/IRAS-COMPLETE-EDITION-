@@ -78,7 +78,7 @@ def test_native_arabic_and_hindi_keep_native_voices():
 
 
 def test_web_separates_recognition_from_roman_urdu_fallback_tts():
-    text = Path("clients/web/index.html").read_text(encoding="utf-8")
+    text = Path("clients/web/classic/index.html").read_text(encoding="utf-8")
     assert 'const locales=["en-IN","ur-PK","en-US",navigator.language||""];' in text
     assert "function advanceSpeechLocale()" in text
     assert "function ttsFallbackLocale()" in text

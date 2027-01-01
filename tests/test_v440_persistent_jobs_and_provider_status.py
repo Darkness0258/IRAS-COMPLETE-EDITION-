@@ -160,7 +160,7 @@ def test_retry_failed_preserves_successful_checkpoint():
 
 
 def test_web_provider_panel_and_retry_contract():
-    text = open("clients/web/index.html", encoding="utf-8").read()
+    text = open("clients/web/classic/index.html", encoding="utf-8").read()
     assert 'id="providers"' in text
     assert 'id="providersDlg"' in text
     assert "/v1/providers/status" in text
@@ -170,7 +170,7 @@ def test_web_provider_panel_and_retry_contract():
 
 
 def test_provider_panel_deduplicates_concurrent_and_repeated_rows():
-    text = open("clients/web/index.html", encoding="utf-8").read()
+    text = open("clients/web/classic/index.html", encoding="utf-8").read()
     assert "providerStatusGeneration" in text
     assert "const providerIndex=new Map()" in text
     assert "providerGrid.replaceChildren(...cards)" in text

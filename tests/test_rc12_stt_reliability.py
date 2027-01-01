@@ -168,7 +168,7 @@ def test_first_speech_block_is_not_used_as_noise_floor():
 def test_web_hands_free_cycles_multilingual_recognition_locales():
     from pathlib import Path
 
-    text = Path("clients/web/index.html").read_text(encoding="utf-8")
+    text = Path("clients/web/classic/index.html").read_text(encoding="utf-8")
     assert 'const locales=["en-IN","ur-PK","en-US",navigator.language||""];' in text
     assert "function advanceSpeechLocale()" in text
     assert 'if(code==="language-not-supported")' in text

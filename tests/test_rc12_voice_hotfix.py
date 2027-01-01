@@ -31,7 +31,7 @@ def test_android_cloud_registration_matches_rc12():
 
 
 def test_web_has_browser_tts_fallback_and_barge_in_cancel():
-    text = Path("clients/web/index.html").read_text(encoding="utf-8")
+    text = Path("clients/web/classic/index.html").read_text(encoding="utf-8")
     assert "async function browserSpeak" in text
     assert "SpeechSynthesisUtterance" in text
     assert "window.speechSynthesis.cancel()" in text
@@ -54,7 +54,7 @@ def test_cli_module_executes_main_and_desktop_uses_configured_profile():
 
 
 def test_web_and_android_report_current_rc12_version():
-    web = Path("clients/web/index.html").read_text(encoding="utf-8")
+    web = Path("clients/web/classic/index.html").read_text(encoding="utf-8")
     android = Path(
         "clients/android/app/src/main/java/com/darkness/iras/ClassicActivity.java"
     ).read_text(encoding="utf-8")
@@ -109,7 +109,7 @@ def test_voice_preferences_persist_in_android_and_web_clients():
     android = Path(
         "clients/android/app/src/main/java/com/darkness/iras/ClassicActivity.java"
     ).read_text(encoding="utf-8")
-    web = Path("clients/web/index.html").read_text(encoding="utf-8")
+    web = Path("clients/web/classic/index.html").read_text(encoding="utf-8")
     assert '.putString(\n                            "speech_language",' in android
     assert '.putString(\n                            "voice_mood",' in android
     persist = web.split("function persistHandsFree()", 1)[1].split(

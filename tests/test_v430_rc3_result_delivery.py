@@ -92,7 +92,7 @@ def test_coordinator_complete_keeps_success_state(tmp_path):
 
 
 def test_web_chat_watches_background_orchestration_result():
-    web = Path("clients/web/index.html").read_text(encoding="utf-8")
+    web = Path("clients/web/classic/index.html").read_text(encoding="utf-8")
     assert "async function watchAgentRunInChat(runId)" in web
     assert "watchAgentRunInChat(activeGoalRunId);" in web
     assert "announceAgentRun(run)" in web

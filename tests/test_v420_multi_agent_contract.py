@@ -22,7 +22,7 @@ def test_planner_is_toolless_and_has_safe_fallback():
 
 
 def test_web_tasks_panel_has_goal_lifecycle_controls():
-    text = Path('clients/web/index.html').read_text(encoding='utf-8')
+    text = Path('clients/web/classic/index.html').read_text(encoding='utf-8')
     for item in ('runGoal', 'latestGoal', 'pauseGoal', 'resumeGoal', 'cancelGoal'):
         assert f'id="{item}"' in text
     assert '/v1/orchestration/runs' in text

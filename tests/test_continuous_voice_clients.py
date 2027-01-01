@@ -9,7 +9,7 @@ def test_web_has_continuous_wake_word_mode():
         ROOT
         / "clients"
         / "web"
-        / "index.html"
+        / "classic" / "index.html"
     ).read_text(
         encoding="utf-8"
     )

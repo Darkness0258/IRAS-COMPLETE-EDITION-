@@ -156,7 +156,7 @@ def test_android_rc3_companion_is_not_chat_only():
 
 def test_web_control_center_surfaces_full_feature_matrix():
     root = Path(__file__).resolve().parents[1]
-    web = (root / "clients" / "web" / "index.html").read_text(encoding="utf-8")
+    web = (root / "clients" / "web" / "classic" / "index.html").read_text(encoding="utf-8")
     assert '/v1/v5/features' in web
     assert '/v1/v5/artifacts' in web
     assert '/v1/v5/capabilities' in web

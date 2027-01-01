@@ -10,7 +10,7 @@ from iras.remote_access import RemoteAccessPolicy
 
 
 def test_web_streaming_chat_carries_remote_session_headers():
-    text = Path("clients/web/index.html").read_text(encoding="utf-8")
+    text = Path("clients/web/classic/index.html").read_text(encoding="utf-8")
     start = text.index("async function streamReply")
     end = text.index("async function", start + 20)
     block = text[start:end]

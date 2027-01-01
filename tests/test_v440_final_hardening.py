@@ -126,7 +126,7 @@ def test_rollback_is_critical_and_git_head_is_read_only():
 
 
 def test_final_web_and_cloud_contracts_are_present():
-    web = Path("clients/web/index.html").read_text(encoding="utf-8")
+    web = Path("clients/web/classic/index.html").read_text(encoding="utf-8")
     cloud = Path("src/iras/cloud_api.py").read_text(encoding="utf-8")
     orchestration = Path("src/iras/orchestration.py").read_text(encoding="utf-8")
     assert 'id="rollbackGoal"' in web

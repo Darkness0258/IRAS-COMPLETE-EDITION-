@@ -174,7 +174,7 @@ def test_web_and_cloud_expose_multitask_controls():
     from pathlib import Path
 
     api = Path("src/iras/cloud_api.py").read_text(encoding="utf-8")
-    web = Path("clients/web/index.html").read_text(encoding="utf-8")
+    web = Path("clients/web/classic/index.html").read_text(encoding="utf-8")
 
     assert '"/v1/multitask/runs"' in api
     assert '"/v1/multitask/runs/{run_id}"' in api
