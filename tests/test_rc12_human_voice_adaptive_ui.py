@@ -72,7 +72,7 @@ def test_cloud_tts_accepts_client_voice_profile_and_exposes_catalog():
 
 
 def test_web_ui_has_live_voice_presence_and_responsive_mobile_dock():
-    text = (ROOT / "clients" / "web" / "index.html").read_text(encoding="utf-8")
+    text = (ROOT / "clients" / "web" / "classic" / "index.html").read_text(encoding="utf-8")
     for marker in (
         'id="voicePresence"',
         'id="voiceProfile"',
@@ -98,7 +98,7 @@ def test_android_ui_has_human_voice_surface_and_profile_request():
         / "com"
         / "darkness"
         / "iras"
-        / "MainActivity.java"
+        / "ClassicActivity.java"
     ).read_text(encoding="utf-8")
     for marker in (
         "IRAS HUMAN  ·  READY",

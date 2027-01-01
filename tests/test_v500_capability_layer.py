@@ -287,5 +287,5 @@ def test_cloud_source_exposes_v5_control_surface():
     text=Path("src/iras/cloud_api.py").read_text(encoding="utf-8")
     for route in ("/v1/v5/status","/v1/v5/goals","/v1/v5/schedules","/v1/v5/monitors","/v1/v5/notifications","/v1/v5/audit","/v1/v5/connectors"):
         assert route in text
-    web=Path("clients/web/index.html").read_text(encoding="utf-8")
+    web=Path("clients/web/classic/index.html").read_text(encoding="utf-8")
     assert "IRAS Autonomy Control Center" in web and "v5control" in web

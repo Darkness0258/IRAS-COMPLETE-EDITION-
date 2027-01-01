@@ -61,7 +61,7 @@ def test_busy_lock_is_not_mislabeled_as_ai_provider_failure():
         ROOT
         / "clients"
         / "web"
-        / "index.html"
+        / "classic" / "index.html"
     ).read_text(
         encoding="utf-8"
     )

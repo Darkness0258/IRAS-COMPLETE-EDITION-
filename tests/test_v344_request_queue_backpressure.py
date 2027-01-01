@@ -2,7 +2,7 @@ from pathlib import Path
 import re
 ROOT=Path(__file__).resolve().parents[1]
 def cloud(): return (ROOT/'src/iras/cloud_api.py').read_text(encoding='utf-8')
-def web(): return (ROOT/'clients/web/index.html').read_text(encoding='utf-8')
+def web(): return (ROOT/'clients/web/classic/index.html').read_text(encoding='utf-8')
 def test_queue_timeout_handles_real_device_workflows():
     t=cloud(); assert '"IRAS_CHAT_QUEUE_TIMEOUT"' in t; assert '"180"' in t; assert '300.0' in t; assert '15.0' in t
 def test_contended_request_queues_before_wait():

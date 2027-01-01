@@ -9,7 +9,7 @@ def test_web_has_continuous_wake_word_mode():
         ROOT
         / "clients"
         / "web"
-        / "index.html"
+        / "classic" / "index.html"
     ).read_text(
         encoding="utf-8"
     )
@@ -33,7 +33,7 @@ def test_android_has_foreground_handsfree_mode():
         / "com"
         / "darkness"
         / "iras"
-        / "MainActivity.java"
+        / "ClassicActivity.java"
     ).read_text(
         encoding="utf-8"
     )

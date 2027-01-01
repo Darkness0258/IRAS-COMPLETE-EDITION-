@@ -2,7 +2,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-WEB = ROOT / "clients" / "web" / "index.html"
+WEB = ROOT / "clients" / "web" / "classic" / "index.html"
 
 
 def _web() -> str:

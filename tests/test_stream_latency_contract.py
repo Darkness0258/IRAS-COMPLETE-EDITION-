@@ -76,7 +76,7 @@ def test_stream_busy_has_distinct_error_code_and_web_status():
         ROOT
         / "clients"
         / "web"
-        / "index.html"
+        / "classic" / "index.html"
     ).read_text(
         encoding="utf-8"
     )
@@ -88,7 +88,7 @@ def test_stream_busy_has_distinct_error_code_and_web_status():
 
 def test_stream_queue_has_heartbeat_and_long_workflow_backpressure():
     text = (ROOT / "src" / "iras" / "cloud_api.py").read_text(encoding="utf-8")
-    web = (ROOT / "clients" / "web" / "index.html").read_text(encoding="utf-8")
+    web = (ROOT / "clients" / "web" / "classic" / "index.html").read_text(encoding="utf-8")
     assert '"IRAS_CHAT_QUEUE_TIMEOUT"' in text
     assert '"180"' in text
     assert '"queued"' in text

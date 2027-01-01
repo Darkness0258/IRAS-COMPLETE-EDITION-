@@ -4,7 +4,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_web_uses_professional_adaptive_motion_system():
-    text = (ROOT / "clients" / "web" / "index.html").read_text(encoding="utf-8")
+    text = (ROOT / "clients" / "web" / "classic" / "index.html").read_text(encoding="utf-8")
     for marker in (
         "app-shell",
         "brand-orb",
@@ -32,7 +32,7 @@ def test_android_uses_adaptive_tonal_ui_and_motion():
         / "com"
         / "darkness"
         / "iras"
-        / "MainActivity.java"
+        / "ClassicActivity.java"
     ).read_text(encoding="utf-8")
     for marker in (
         "GradientDrawable",
@@ -67,7 +67,7 @@ def test_uiux_research_notes_are_packaged():
 
 
 def test_web_chat_is_viewport_locked_and_renders_markdown_code():
-    text = (ROOT / "clients" / "web" / "index.html").read_text(encoding="utf-8")
+    text = (ROOT / "clients" / "web" / "classic" / "index.html").read_text(encoding="utf-8")
     assert "height:100dvh" in text
     assert "overflow:hidden" in text
     assert "function renderMarkdown" in text
@@ -81,8 +81,8 @@ def test_user_supplied_iras_logo_is_packaged_across_clients():
     assert (ROOT / "clients" / "web" / "iras-logo.png").is_file()
     assert (ROOT / "src" / "iras" / "assets" / "iras-logo.png").is_file()
     assert (ROOT / "clients" / "android" / "app" / "src" / "main" / "res" / "drawable-nodpi" / "iras_logo.png").is_file()
-    web = (ROOT / "clients" / "web" / "index.html").read_text(encoding="utf-8")
-    android = (ROOT / "clients" / "android" / "app" / "src" / "main" / "java" / "com" / "darkness" / "iras" / "MainActivity.java").read_text(encoding="utf-8")
+    web = (ROOT / "clients" / "web" / "classic" / "index.html").read_text(encoding="utf-8")
+    android = (ROOT / "clients" / "android" / "app" / "src" / "main" / "java" / "com" / "darkness" / "iras" / "ClassicActivity.java").read_text(encoding="utf-8")
     desktop = (ROOT / "src" / "iras" / "desktop.py").read_text(encoding="utf-8")
     assert "/app/iras-logo.png" in web
     assert "R.drawable.iras_logo" in android

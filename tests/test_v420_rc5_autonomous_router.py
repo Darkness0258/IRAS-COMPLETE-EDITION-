@@ -61,7 +61,7 @@ def test_cloud_chat_has_autonomous_parallel_and_orchestration_branches():
 
 
 def test_tasks_and_chat_prompt_for_remote_before_exact_file_write():
-    web = Path("clients/web/index.html").read_text(encoding="utf-8")
+    web = Path("clients/web/classic/index.html").read_text(encoding="utf-8")
     cloud = Path("src/iras/cloud_api.py").read_text(encoding="utf-8")
     assert "ensureRemoteForDeterministicWrite" in web
     assert "await ensureRemoteForDeterministicWrite(objective)" in web

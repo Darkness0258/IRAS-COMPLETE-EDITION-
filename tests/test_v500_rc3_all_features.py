@@ -142,7 +142,7 @@ def test_cloud_api_has_full_android_companion_contract():
 
 def test_android_rc3_companion_is_not_chat_only():
     root = Path(__file__).resolve().parents[1]
-    java = (root / "clients" / "android" / "app" / "src" / "main" / "java" / "com" / "darkness" / "iras" / "MainActivity.java").read_text(encoding="utf-8")
+    java = (root / "clients" / "android" / "app" / "src" / "main" / "java" / "com" / "darkness" / "iras" / "ClassicActivity.java").read_text(encoding="utf-8")
     gradle = (root / "clients" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
     manifest = (root / "clients" / "android" / "app" / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8")
     assert '/v1/v5/mobile/register' in java
@@ -156,7 +156,7 @@ def test_android_rc3_companion_is_not_chat_only():
 
 def test_web_control_center_surfaces_full_feature_matrix():
     root = Path(__file__).resolve().parents[1]
-    web = (root / "clients" / "web" / "index.html").read_text(encoding="utf-8")
+    web = (root / "clients" / "web" / "classic" / "index.html").read_text(encoding="utf-8")
     assert '/v1/v5/features' in web
     assert '/v1/v5/artifacts' in web
     assert '/v1/v5/capabilities' in web

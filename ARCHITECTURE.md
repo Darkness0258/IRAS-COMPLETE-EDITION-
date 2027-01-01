@@ -1,5 +1,23 @@
 # IRAS v5 architecture
 
+## Table of Contents
+
+1. [System Overview](#iras-v5-architecture)
+2. [Core Architecture](#v5-subsystem-boundaries)
+3. [Agent Runtime](#v42-rc1--multi-agent-execution-graph)
+4. [Tool Registry](#v43-rc1--deep-tool-boundary-audit)
+5. [Permission System](#trust-model)
+6. [Memory System](#v360-cross-app-workflow-memory-and-stale-learning-protection)
+7. [Goal Continuity](#v50-rc12-current-surface)
+8. [Voice Architecture](#v50-rc12-current-surface)
+9. [Computer Control](#hybrid-desktop-control)
+10. [Browser Automation](#v370-multimodal-perception-and-webview-grounding)
+11. [Cloud Architecture](#v40-final--permissioned-worldwide-windows-agent)
+12. [Client Architecture](#v50-rc12-current-surface)
+13. [Persistence](#v5-subsystem-boundaries)
+14. [Security Boundaries](#trust-model)
+15. [Deployment](#v40-final--permissioned-worldwide-windows-agent)
+
 ```text
 User / Voice / Mobile / Web
           |

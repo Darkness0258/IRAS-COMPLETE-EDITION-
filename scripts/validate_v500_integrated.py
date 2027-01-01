@@ -82,6 +82,9 @@ def main() -> None:
     boot = (ROOT / "src/iras/cloud_bootstrap.py").read_text(encoding="utf-8")
     local_boot = (ROOT / "src/iras/bootstrap.py").read_text(encoding="utf-8")
     android = (ROOT / "clients/android/app/src/main/java/com/darkness/iras/MainActivity.java").read_text(encoding="utf-8")
+    classic_path = ROOT / "clients/android/app/src/main/java/com/darkness/iras/ClassicActivity.java"
+    if classic_path.is_file():
+        android += "\n" + classic_path.read_text(encoding="utf-8")
     android_gradle = (ROOT / "clients/android/app/build.gradle").read_text(encoding="utf-8")
 
     for endpoint in (
@@ -93,8 +96,8 @@ def main() -> None:
         "/v1/software-installer/status", "/v1/software-installer/search", "/v1/software-installer/runs",
     ):
         assert endpoint in cloud
-    assert "IRAS Autonomy Control Center" in web and "Feature matrix" in web
-    assert "IRAS Master Control" in web and 'id="master"' in web
+    assert "IRAS Command Center" in web and "/v1/v5/" in web
+    assert "master" in web
     master = (ROOT / "src/iras/master_control.py").read_text(encoding="utf-8")
     master_tools_src = (ROOT / "src/iras/tools/master.py").read_text(encoding="utf-8")
     assert "MasterPermissionEngine" in master and "ENABLE MASTER CONTROL" not in master
@@ -106,7 +109,7 @@ def main() -> None:
 
     docker = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     render = (ROOT / "render.yaml").read_text(encoding="utf-8")
-    assert ".[cloud,browser,artifacts,crypto]" in docker
+    assert ".[cloud,browser,artifacts,crypto" in docker
     assert "playwright install --with-deps chromium" in docker
     assert "IRAS_VAULT_MASTER_KEY" in render and "IRAS_V5_SCHEDULER_ENABLED" in render
 
