@@ -1,246 +1,232 @@
 # IRAS
 
-**A permissioned, cross-platform AI agent and personal operating layer.**
+> An Intelligent Operating Layer for Your Digital World.
 
-IRAS brings conversational AI, voice interaction, desktop and browser automation, engineering workflows, persistent goals, and connected clients into one system. It is designed to help users move from an instruction to a verified outcome while keeping consequential actions behind explicit authorization and local security controls.
+![IRAS Banner](screenshots/iras-banner.png)
 
-[![Project status](https://img.shields.io/badge/Project-Completed-2ea44f)](https://github.com/Darkness0258/IRAS-COMPLETE-EDITION-)
-[![Release](https://img.shields.io/badge/Release-5.0.0--rc12-orange)](https://github.com/Darkness0258/IRAS-COMPLETE-EDITION-/tree/main)
-[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)](https://www.python.org/)
-[![Remote protocol](https://img.shields.io/badge/Remote%20Protocol-1-59636e)](docs/REMOTE_WINDOWS_ACCESS_V4.md)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![CI](https://github.com/Darkness0258/IRAS-COMPLETE-EDITION-/actions/workflows/ci.yml/badge.svg)](https://github.com/Darkness0258/IRAS-COMPLETE-EDITION-/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-blue)](https://python.org)
+[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/Version-5.0.0--rc12-orange)](pyproject.toml)
 
-> **Project completion and versioning:** The project is marked completed by its author. The repository's current implementation snapshot identifies itself as **5.0.0-rc12**; this is a release-candidate version string, not a claim that a stable `5.0.0` release has been published. Remote Protocol remains at `1`.
-
----
+> **Status:** `5.0.0-rc12` (Release Candidate) — feature milestones are implemented and under continued validation; this is not yet a final stable release.
 
 ## Overview
 
-IRAS is more than a chat interface. It combines an AI agent runtime with a permissioned tool system, persistent state, device connectivity, and multiple user interfaces.
+**IRAS** (`iras-agent`) is a persistent, permissioned autonomous personal operating layer built in Python. It coordinates long-lived goals, schedules, memory, voice, browser automation, research, coding workflows, and authorized Windows desktop control behind a unified permissioned tool boundary.
 
-The current v5 architecture documents **37 operating-layer feature families** and **206 model-facing tools**. These capabilities sit on top of the established permissioned agent and Windows-control core. The exact feature surface and security boundaries are described in the architecture and release-audit documents.
+It is designed for developers, power users, and operators who want AI agents that can work across local machines, web services, and paired clients (web and Android) without bypassing OS security, explicit user approvals, or auditability.
 
-### Core capabilities
+IRAS solves three core problems:
+- **Fragmented execution:** Connects voice, web, desktop, and mobile interfaces to a single Goal + Schedule layer and multi-agent runtime.
+- **Unbounded AI actions:** Enforces a `ToolRegistry` permission engine, local `RemoteAccessPolicy`, emergency stop, and fresh-observation verification before external actions run.
+- **Lost context across sessions:** Uses a persistent Goal Continuity Ledger and memory layer so interrupted work resumes from fresh evidence without replaying side effects.
 
-| Area | What IRAS provides |
-|---|---|
-| **Conversational agent** | Chat-based interaction, provider routing, tool use, and persistent conversations. |
-| **Voice** | Speech input and output across supported Windows, web, and Android clients, with multilingual routing and fallback paths. |
-| **Desktop and device control** | Windows app, window, process, clipboard, screen, and device operations through the paired local bridge. |
-| **Browser automation** | Browser navigation and bounded semantic interaction through the browser tool layer. |
-| **File and engineering tools** | Project discovery, bounded file operations, Git inspection, test execution, and verified engineering workflows. |
-| **Coding agent** | Project-aware inspect → implement → test → repair → review workflows with explicit completion checks. |
-| **Research agent** | A source-oriented research workflow designed to retrieve and cross-check public information using read-only worker capabilities. |
-| **Software lifecycle** | Package discovery and permission-gated installation, update, and uninstall workflows. |
-| **Persistent autonomy** | Goals, schedules, monitors, workflow history, checkpoints, and restart-aware continuation. |
-| **Memory and personalization** | Persistent state and preferences using the configured local or cloud database backend. |
-| **Cross-platform clients** | Windows CLI/desktop, web/PWA, Android companion, and a deployable cloud API. |
+## Features
 
-Capabilities depend on configured providers, operating system, connected device, permissions, and optional components. A feature being present in the codebase does not mean every external provider or physical device is configured automatically.
+| System | Description |
+| --- | --- |
+| **Agent Runtime** | Permissioned AI agent execution with `ToolRegistry` schema validation, bounded multitasking, and dependency-aware multi-agent DAG orchestration (`orchestration.py`, `multitasking.py`, `execution_router.py`). |
+| **Memory** | Persistent information management with local SQLite or cloud PostgreSQL state, durable facts, and cross-app workflow memory (`memory/`, `cloud_state.py`). |
+| **Voice** | Speech input and output with local Faster-Whisper STT, Edge TTS (with Windows SAPI / browser `SpeechSynthesis` / Android `TextToSpeech` fallbacks), and multilingual English/Urdu/Roman Urdu support (`voice/`). |
+| **Computer Control** | Authorized Windows desktop automation using UI Automation first, bounded OmniParser/EasyOCR visual grounding when needed, fresh-observation bindings, and `EmergencyStop` (`device_bridge/`, `vision/`). |
+| **Browser Agent** | Authorized web operator and browser interactions via Playwright with configurable navigation/action timeouts and download limits (`browser/`). |
+| **Coding Agent** | Engineering workflows that resolve a verified Windows project root, use isolated Git worktrees (no automatic merge), and expose bounded search/edit/test tools (`coding_agent.py`). |
+| **Research Agent** | Read-only public-web research and evidence collection using `web_search`, `http_get`, and `api_request` with SSRF protection and untrusted-data framing (`research_agent.py`). |
+| **Mobile Companion** | Android client integration (`clients/`) using platform `SpeechRecognizer`, authenticated cloud TTS, and native `TextToSpeech` fallback. |
+| **Cloud Layer** | Connected clients and services via `iras-cloud` (FastAPI/Uvicorn), outbound-only Windows device bridge (`iras-device`), and PostgreSQL-backed deployments (e.g., Render + Supabase). |
+| **Goal Continuity** | Persistent task execution context (`5.0.0-rc12` Goal Continuity Ledger) recording observations, actions, verification, failures, and blockers so interrupted tasks can resume safely. |
 
-## Client and service architecture
+## Screenshots
 
-IRAS separates the user-facing clients, cloud conversation service, and local device authority.
+### Web Command Center
+
+<img src="screenshots/command-center.png" alt="IRAS Command Center" width="800">
+
+### AI Agents
+
+<img src="screenshots/agents.png" alt="IRAS Agents" width="800">
+
+### Memory System
+
+<img src="screenshots/memory.png" alt="IRAS Memory" width="800">
+
+### Automation
+
+<img src="screenshots/automation.png" alt="IRAS Automation" width="800">
+
+### Settings
+
+<img src="screenshots/settings.png" alt="IRAS Settings" width="800">
+
+## Architecture
 
 ```text
-       Windows CLI / Desktop       Web / PWA       Android
-                 \                   |               /
-                  \                  |              /
-                   +---------- HTTPS / API --------+
-                                  |
-                           IRAS Cloud Service
-                                  |
-                    Goals / Memory / Orchestration
-                                  |
-                         Permissioned Tool Layer
-                                  |
-                      Authenticated Device Bridge
-                                  |
-                       Windows Local Environment
-                                  |
-                  Local Policy / Approval / UAC /
-                       Audit / Emergency Stop
+User / Voice / Mobile / Web
+          |
+   V5 Goal + Schedule Layer
+          |
+  +-------+-----------------------------+
+  |       |        |         |          |
+Memory  Monitor  Research  Coding    Workflow
+  |       |        |       Worktrees   Recorder
+  +-------+--------+---------+----------+
+          |
+     V4.4 Agent Core
+          |
+ Permissioned ToolRegistry
+          |
+ Remote session / Local policy / Emergency stop
+          |
+ Windows bridge / Browser / Files / Git / Connectors
 ```
 
-The cloud service coordinates conversations and authorized work. The paired Windows bridge makes local device capabilities available through an authenticated, outbound connection. The cloud does not replace the laptop's local policy or operating-system security boundary.
+### Trust & Security Model
 
-### Security model
+1. **No raw LLM execution:** Every capability is a named tool with a JSON schema validated before authorization and execution.
+2. **Layered remote authorization:** Remote sessions are short-lived, bound to one paired device, capped by server permission level (`0=READ` to `3=CRITICAL`), and finally gated by the laptop-local `RemoteAccessPolicy`.
+3. **Emergency stop:** `EmergencyStop` blocks `DeviceExecutor` below model/tool planning and can only be cleared locally.
+4. **Fresh-observation grounding:** State-changing desktop inputs consume their observation binding and are never automatically replayed.
+5. **Secrets & redaction:** Symbolic vault references only (DPAPI on Windows or `IRAS_VAULT_MASTER_KEY` AES-GCM on non-Windows); credentials are redacted from audit logs.
+6. **Untrusted external data:** Web, API, and browser content is wrapped as untrusted data, and network fetches reject private/link-local destinations.
 
-IRAS is built around controlled tool execution rather than direct execution of model-generated instructions:
+For full architectural details, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
-- Tools are registered and schema-validated before execution.
-- Permission levels distinguish read operations from state-changing and critical operations.
-- Remote actions require authenticated sessions and remain subject to the Windows machine's local policy.
-- Emergency Stop, configured filesystem roots, audit logging, and Windows/UAC remain part of the enforcement path.
-- Critical actions require the relevant explicit authorization; voice approval is an input convenience, **not** biometric speaker authentication.
-- Research workers are restricted to public retrieval capabilities and do not inherit Windows mutation authority.
-- Goal continuity records evidence and checkpoints; a restart does not automatically replay a previous side effect.
-- Retrieved web, API, and other external content is treated as untrusted input.
+## Technology Stack
 
-These controls reduce risk but do not make arbitrary automation inherently safe. Review requested permissions and understand the effect of an operation before approving it.
+- **Core Runtime:** Python 3.11+, FastAPI, Uvicorn, HTTPX, Rich, Pillow
+- **Storage:** SQLite (local), PostgreSQL via `psycopg[binary]` (cloud / Supabase)
+- **Voice:** `faster-whisper`, `sounddevice`, `soundfile`, `edge-tts`, Windows SAPI / browser / Android fallbacks
+- **Vision & Grounding:** Windows UI Automation, optional local OmniParser / EasyOCR bridge, `numpy`, `onnxruntime`, `opencv-python-headless`
+- **Browser Automation:** Playwright
+- **Artifacts & Calendar:** `python-docx`, `reportlab`, `openpyxl`, `python-pptx`, `icalendar`, `recurring-ical-events`
+- **Security & Crypto:** `cryptography` (AES-GCM vault), Windows DPAPI
+- **Packaging & Testing:** Setuptools, PyInstaller, Pytest
 
-## Technology
+## Installation
 
-The repository includes:
-
-- **Runtime:** Python 3.11+, setuptools, Rich, HTTPX, FastAPI, and Uvicorn.
-- **Persistence:** SQLite for local state, with PostgreSQL support when configured.
-- **Voice and media:** Edge TTS, optional Whisper/audio dependencies, and platform-native speech fallbacks.
-- **Browser:** Playwright-based browser automation.
-- **Windows integration:** PowerShell setup, launch, repair, validation, and device-bridge scripts.
-- **Cloud deployment:** Docker and Render configuration.
-- **Clients:** Web/PWA and native Android client sources, alongside Windows CLI and desktop entry points.
-
-Optional dependencies are separated in `pyproject.toml`. The `all` and `cloud` extras install the broader local and cloud dependency sets.
-
-## Getting started
-
-### Prerequisites
-
-For the complete local Windows experience:
-
-- Windows with PowerShell.
-- Python **3.11 or newer** available as `python`.
-- Git.
-- Internet access for package, browser-runtime, and vision-component setup.
-- Credentials for the AI provider(s) you intend to use.
-
-Cloud deployment and Android builds have additional requirements; see the deployment and full-stack guides below.
-
-### Install on Windows
-
-Clone the repository and run the included installer from its root:
+### Windows Local Install
 
 ```powershell
-git clone https://github.com/Darkness0258/IRAS-COMPLETE-EDITION-.git
-cd IRAS-COMPLETE-EDITION-
-
-Set-ExecutionPolicy -Scope Process Bypass
+# Run the Windows installer script
 .\install.ps1
 ```
 
-The installer creates or reuses `.venv`, installs the `.[all,cloud]` extras, installs the Playwright Chromium runtime, creates `.env` from `.env.example` when needed, provisions the IRAS-managed vision runtime, and runs the local doctor check.
-
-### Configure providers
-
-Open `.env` and configure the provider and credentials you intend to use. The repository's `.env.example` is the configuration reference.
+Or install manually with Python 3.11+:
 
 ```powershell
-notepad .env
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e ".[all]"
 ```
 
-Keep `.env`, API keys, access tokens, database URLs, and other secrets private. Do not commit them or place them in client-side source code. The repository's `.gitignore` excludes local environment and runtime files.
+Available optional extras in [pyproject.toml](pyproject.toml): `identity`, `calendar`, `voice`, `browser`, `cloud`, `packaging`, `artifacts`, `crypto`, `dev`, `all`.
 
-### Run IRAS
-
-Start the local/device-first runtime:
+### Running IRAS
 
 ```powershell
+# Launch IRAS CLI / full stack helpers
 .\run-iras.ps1
+
+# Or use installed entry points
+iras
+iras-desktop
+iras-api
+iras-cloud
+iras-cloud-client
+iras-device
+iras-scheduler
+iras-remote
+iras-node
 ```
 
-Useful diagnostics:
+### Cloud Setup (Render + Supabase)
+
+1. Deploy `iras-cloud` using [render.yaml](render.yaml) or [Dockerfile](Dockerfile).
+2. Configure `DATABASE_URL` with your PostgreSQL **Session pooler** connection string (port `5432`, not the IPv6-only direct connection string).
+3. Generate and set strong random values for `IRAS_API_TOKEN`, `IRAS_NODE_TOKEN`, and `IRAS_VAULT_MASTER_KEY`.
+4. Pair your Windows device using the outbound-only bridge:
 
 ```powershell
-.\.venv\Scripts\iras.exe --doctor
-.\.venv\Scripts\iras.exe --remote-status
-.\.venv\Scripts\iras.exe --vision-status
+.\setup-remote-windows.ps1
+.\run-iras-cloud-client.ps1
 ```
 
-The native desktop entry point is:
+See [docs/RENDER_SUPABASE_DEPLOY.md](docs/RENDER_SUPABASE_DEPLOY.md) and [docs/CLOUD_DEPLOY.md](docs/CLOUD_DEPLOY.md) for step-by-step cloud deployment instructions.
+
+## Configuration
+
+Copy `.env.example` to `.env` and fill in your secrets (never commit `.env`):
 
 ```powershell
-.\.venv\Scripts\iras-desktop.exe
+Copy-Item .env.example .env
 ```
 
-To run the cloud API locally in a separate PowerShell session:
+Key environment variables:
+
+| Variable | Default / Example | Purpose |
+| --- | --- | --- |
+| `IRAS_PROVIDER` | `multi` | LLM provider routing (`groq,cerebras,cloudflare,gemini,openrouter,ollama`) |
+| `OPENROUTER_API_KEY` / `GROQ_API_KEY` / `GEMINI_API_KEY` | *(empty)* | API keys for configured cloud model providers |
+| `IRAS_API_TOKEN` | *(required)* | Master token (32+ random bytes) for remote/cloud API access |
+| `IRAS_NODE_TOKEN` | *(required)* | Authentication token for paired IRAS nodes |
+| `IRAS_VAULT_MASTER_KEY` | *(empty)* | URL-safe base64 32-byte key for non-Windows vault encryption |
+| `DATABASE_URL` | *(empty)* | PostgreSQL connection string for cloud deployments |
+| `IRAS_TTS_PROVIDER` / `IRAS_STT_PROVIDER` | `edge` / `whisper_local` | Voice synthesis and speech-to-text providers |
+| `IRAS_OMNIPARSER_AUTOSTART` | `true` | Automatically start local OmniParser bridge when needed |
+| `IRAS_REMOTE_SESSION_MAX_PERMISSION_LEVEL` | `3` | Server-side ceiling for short-lived remote sessions (`0`–`3`) |
+| `IRAS_V5_SCHEDULER_ENABLED` | `true` | Enable the v5 background scheduler |
+
+### Troubleshooting
+
+- **Voice issues:** Run `.\voice-doctor.ps1` and check `IRAS_MIC_DEVICE` / `IRAS_MIC_ENERGY_THRESHOLD` in `.env`.
+- **Broken local install:** Run `.\repair-local-install.ps1` or `.\install-v4-windows.ps1`.
+- **OmniParser setup:** Run `.\setup-omniparser.ps1` and see [docs/OMNIPARSER_IRAS_SETUP.md](docs/OMNIPARSER_IRAS_SETUP.md).
+- **Database unreachable on cloud startup:** Set `IRAS_DATABASE_REQUIRED=true` to fail fast instead of falling back to temporary local storage.
+- **Additional notes:** See [FIX-STEPS.md](FIX-STEPS.md) and [RUN_IRAS_FULL_STACK.md](RUN_IRAS_FULL_STACK.md).
+
+## Testing
+
+Run the test suite with Pytest:
 
 ```powershell
-.\run-cloud-local.ps1
+pytest
 ```
 
-The local cloud helper starts the service on `http://127.0.0.1:8765`. Configure the required provider and access-token settings before exposing a service beyond the local machine.
-
-### Connect web, Android, and a Windows device
-
-The web/PWA and Android clients connect to an IRAS Cloud deployment. A Windows PC can be paired through the outbound Remote Windows Agent. Remote access is not enabled merely by installing the clients: it requires pairing, a configured server URL, authentication, and the appropriate local permissions.
-
-Follow the [full-stack run guide](docs/RUN_IRAS_FULL_STACK.md) for the complete PC + Cloud + Web + Android setup, including bridge pairing, Android build notes, and troubleshooting.
-
-## Validation and tests
-
-The repository includes a broad automated test suite and an integrated release validation script.
-
-On the configured Windows development machine, run:
+Run the v5.0 validation and smoke scripts:
 
 ```powershell
 .\run-v500-validation.ps1
-```
-
-The validation gate performs clean-tree checks, integrated v5 validation, Python compilation, and the full pytest suite. It requires the project's configured `.venv` and can remove generated Python caches/build artifacts as part of its cleanup.
-
-To run pytest directly from an activated project environment:
-
-```powershell
-python -m pytest -q
-```
-
-The repository also contains a real-device smoke-test script. Automated tests cannot fully validate physical microphone/speaker behavior, every Windows configuration, external provider availability, third-party UI changes, or an actual Android installation. Use the [Remote acceptance checklist](docs/REMOTE_ACCEPTANCE_CHECKLIST_V4.md) for the relevant last-mile checks.
-
-## Repository map
-
-```text
-.
-├── clients/
-│   ├── android/          # Native Android companion
-│   └── web/              # Web / progressive web client
-├── docs/                 # Architecture, setup, audits, and release notes
-├── scripts/              # Integrated validators and project utilities
-├── src/iras/             # Python runtime and agent implementation
-├── tests/                # Automated unit and integration tests
-├── .env.example          # Configuration template (no live secrets)
-├── ARCHITECTURE.md       # Current high-level architecture
-├── Dockerfile            # Cloud container build
-├── pyproject.toml        # Package metadata and dependency groups
-├── render.yaml           # Render service configuration
-├── install.ps1           # Windows setup
-├── run-iras.ps1          # Local runtime launcher
-└── run-v500-validation.ps1
+.\run-v500-real-device-smoke.ps1
 ```
 
 ## Documentation
 
-| Document | Description |
-|---|---|
-| [Architecture](ARCHITECTURE.md) | System layers, subsystem boundaries, and current v5 architecture. |
-| [RC12 release notes](docs/V5_0_RC12_NOTES.md) | Goal Continuity Ledger, restart handling, and compatibility contract. |
-| [RC12 full audit](docs/RC12_FULL_AUDIT_REPORT.md) | Audit scope, release identity, historical validation evidence, and limitations. |
-| [RC11 perception and deliberate repair](docs/V5_0_RC11_PERCEPTION_DELIBERATION.md) | Desktop context, temporal perception, and recovery behavior. |
-| [Universal terminal and voice permissions](docs/RC12_UNIVERSAL_TERMINAL_VOICE_PERMISSIONS.md) | Terminal capabilities and voice-approval boundaries. |
-| [Human voice and adaptive UI](docs/RC12_HUMAN_VOICE_ADAPTIVE_UI.md) | Voice profiles and client behavior. |
-| [Remote Windows access](docs/REMOTE_WINDOWS_ACCESS_V4.md) | Pairing, sessions, local policy, and remote-control security. |
-| [Remote acceptance checklist](docs/REMOTE_ACCEPTANCE_CHECKLIST_V4.md) | Real-device and cloud acceptance checks. |
-| [Full-stack run guide](docs/RUN_IRAS_FULL_STACK.md) | Windows, Cloud, Web, Android, and troubleshooting. |
-| [Render + Supabase deployment](docs/RENDER_SUPABASE_DEPLOY.md) | Cloud deployment and persistent PostgreSQL setup. |
-| [Production readiness](docs/PRODUCTION_READINESS_V4.md) | Reliability and security expectations from the v4 foundation. |
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Integrated system architecture and trust model
+- [docs/V5_0_RC12_NOTES.md](docs/V5_0_RC12_NOTES.md) — Current `5.0.0-rc12` release candidate notes
+- [docs/RC12_FULL_AUDIT_REPORT.md](docs/RC12_FULL_AUDIT_REPORT.md) — RC12 audit report
+- [docs/REMOTE_WINDOWS_ACCESS_V4.md](docs/REMOTE_WINDOWS_ACCESS_V4.md) — Outbound-only Windows remote access & security
+- [docs/CLOUD_ARCHITECTURE.md](docs/CLOUD_ARCHITECTURE.md) — Cloud and paired-device architecture
+- [docs/CLOUD_DEPLOY.md](docs/CLOUD_DEPLOY.md) — Cloud deployment guide
+- [docs/RENDER_SUPABASE_DEPLOY.md](docs/RENDER_SUPABASE_DEPLOY.md) — Render + Supabase deployment guide
+- [docs/OMNIPARSER_IRAS_SETUP.md](docs/OMNIPARSER_IRAS_SETUP.md) — Local OmniParser setup
+- [docs/BUILD_APPS.md](docs/BUILD_APPS.md) — Client build notes
+- [docs/README.md](docs/README.md) — Full documentation index
 
-The `docs/` directory also contains historical release notes and feature matrices for earlier milestones.
+## Roadmap
+
+- Complete `5.0.0-rc12` release-candidate validation and promote to a stable `5.0.0` release.
+- Expand cross-device voice and mobile companion reliability across Android, desktop, and web clients.
+- Continue hardening multi-agent orchestration, project-aware coding workflows, and evidence-verified recovery.
 
 ## Contributing
 
-Bug reports, reproducible issues, and focused pull requests are welcome. Before proposing a change:
+See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines.
 
-1. Read [ARCHITECTURE.md](ARCHITECTURE.md) and the relevant subsystem documentation.
-2. Preserve the permission, Remote Protocol, local-policy, and Emergency Stop boundaries.
-3. Add or update tests for behavioral changes.
-4. Run the relevant validation before submitting the change.
-5. Never include secrets, private runtime state, or user data in commits or issue reports.
+## Security
+
+See [SECURITY.md](SECURITY.md) for security policies and vulnerability reporting.
 
 ## License
 
-IRAS is distributed under the [MIT License](LICENSE). Third-party packages and components remain subject to their respective licenses and notices.
-
----
-
-**Maintainer:** [DARKNESS](https://github.com/Darkness0258)  
-**Repository:** [Darkness0258/IRAS-COMPLETE-EDITION-](https://github.com/Darkness0258/IRAS-COMPLETE-EDITION-)
+MIT License. See [LICENSE](LICENSE) for details.

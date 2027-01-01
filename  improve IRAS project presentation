@@ -1,0 +1,279 @@
+[1mdiff --git a/LICENSE b/LICENSE[m
+[1mdeleted file mode 100644[m
+[1mindex acf627c..0000000[m
+[1m--- a/LICENSE[m
+[1m+++ /dev/null[m
+[36m@@ -1,21 +0,0 @@[m
+[31m-MIT License[m
+[31m-[m
+[31m-Copyright (c) 2027 DARKNESS (Darkness0258)[m
+[31m-[m
+[31m-Permission is hereby granted, free of charge, to any person obtaining a copy[m
+[31m-of this software and associated documentation files (the "Software"), to deal[m
+[31m-in the Software without restriction, including without limitation the rights[m
+[31m-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell[m
+[31m-copies of the Software, and to permit persons to whom the Software is[m
+[31m-furnished to do so, subject to the following conditions:[m
+[31m-[m
+[31m-The above copyright notice and this permission notice shall be included in all[m
+[31m-copies or substantial portions of the Software.[m
+[31m-[m
+[31m-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR[m
+[31m-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,[m
+[31m-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE[m
+[31m-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER[m
+[31m-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,[m
+[31m-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE[m
+[31m-SOFTWARE.[m
+[1mdiff --git a/README.md b/README.md[m
+[1mdeleted file mode 100644[m
+[1mindex 7371e93..0000000[m
+[1m--- a/README.md[m
+[1m+++ /dev/null[m
+[36m@@ -1,246 +0,0 @@[m
+[31m-# IRAS[m
+[31m-[m
+[31m-**A permissioned, cross-platform AI agent and personal operating layer.**[m
+[31m-[m
+[31m-IRAS brings conversational AI, voice interaction, desktop and browser automation, engineering workflows, persistent goals, and connected clients into one system. It is designed to help users move from an instruction to a verified outcome while keeping consequential actions behind explicit authorization and local security controls.[m
+[31m-[m
+[31m-[![Project status](https://img.shields.io/badge/Project-Completed-2ea44f)](https://github.com/Darkness0258/IRAS-COMPLETE-EDITION-)[m
+[31m-[![Release](https://img.shields.io/badge/Release-5.0.0--rc12-orange)](https://github.com/Darkness0258/IRAS-COMPLETE-EDITION-/tree/main)[m
+[31m-[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)](https://www.python.org/)[m
+[31m-[![Remote protocol](https://img.shields.io/badge/Remote%20Protocol-1-59636e)](docs/REMOTE_WINDOWS_ACCESS_V4.md)[m
+[31m-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)[m
+[31m-[m
+[31m-> **Project completion and versioning:** The project is marked completed by its author. The repository's current implementation snapshot identifies itself as **5.0.0-rc12**; this is a release-candidate version string, not a claim that a stable `5.0.0` release has been published. Remote Protocol remains at `1`.[m
+[31m-[m
+[31m----[m
+[31m-[m
+[31m-## Overview[m
+[31m-[m
+[31m-IRAS is more than a chat interface. It combines an AI agent runtime with a permissioned tool system, persistent state, device connectivity, and multiple user interfaces.[m
+[31m-[m
+[31m-The current v5 architecture documents **37 operating-layer feature families** and **206 model-facing tools**. These capabilities sit on top of the established permissioned agent and Windows-control core. The exact feature surface and security boundaries are described in the architecture and release-audit documents.[m
+[31m-[m
+[31m-### Core capabilities[m
+[31m-[m
+[31m-| Area | What IRAS provides |[m
+[31m-|---|---|[m
+[31m-| **Conversational agent** | Chat-based interaction, provider routing, tool use, and persistent conversations. |[m
+[31m-| **Voice** | Speech input and output across supported Windows, web, and Android clients, with multilingual routing and fallback paths. |[m
+[31m-| **Desktop and device control** | Windows app, window, process, clipboard, screen, and device operations through the paired local bridge. |[m
+[31m-| **Browser automation** | Browser navigation and bounded semantic interaction through the browser tool layer. |[m
+[31m-| **File and engineering tools** | Project discovery, bounded file operations, Git inspection, test execution, and verified engineering workflows. |[m
+[31m-| **Coding agent** | Project-aware inspect → implement → test → repair → review workflows with explicit completion checks. |[m
+[31m-| **Research agent** | A source-oriented research workflow designed to retrieve and cross-check public information using read-only worker capabilities. |[m
+[31m-| **Software lifecycle** | Package discovery and permission-gated installation, update, and uninstall workflows. |[m
+[31m-| **Persistent autonomy** | Goals, schedules, monitors, workflow history, checkpoints, and restart-aware continuation. |[m
+[31m-| **Memory and personalization** | Persistent state and preferences using the configured local or cloud database backend. |[m
+[31m-| **Cross-platform clients** | Windows CLI/desktop, web/PWA, Android companion, and a deployable cloud API. |[m
+[31m-[m
+[31m-Capabilities depend on configured providers, operating system, connected device, permissions, and optional components. A feature being present in the codebase does not mean every external provider or physical device is configured automatically.[m
+[31m-[m
+[31m-## Client and service architecture[m
+[31m-[m
+[31m-IRAS separates the user-facing clients, cloud conversation service, and local device authority.[m
+[31m-[m
+[31m-```text[m
+[31m-       Windows CLI / Desktop       Web / PWA       Android[m
+[31m-                 \                   |               /[m
+[31m-                  \                  |              /[m
+[31m-                   +---------- HTTPS / API --------+[m
+[31m-                                  |[m
+[31m-                           IRAS Cloud Service[m
+[31m-                                  |[m
+[31m-                    Goals / Memory / Orchestration[m
+[31m-                                  |[m
+[31m-                         Permissioned Tool Layer[m
+[31m-                                  |[m
+[31m-                      Authenticated Device Bridge[m
+[31m-                                  |[m
+[31m-                       Windows Local Environment[m
+[31m-                                  |[m
+[31m-                  Local Policy / Approval / UAC /[m
+[31m-                       Audit / Emergency Stop[m
+[31m-```[m
+[31m-[m
+[31m-The cloud service coordinates conversations and authorized work. The paired Windows bridge makes local device capabilities available through an authenticated, outbound connection. The cloud does not replace the laptop's local policy or operating-system security boundary.[m
+[31m-[m
+[31m-### Security model[m
+[31m-[m
+[31m-IRAS is built around controlled tool execution rather than direct execution of model-generated instructions:[m
+[31m-[m
+[31m-- Tools are registered and schema-validated before execution.[m
+[31m-- Permission levels distinguish read operations from state-changing and critical operations.[m
+[31m-- Remote actions require authenticated sessions and remain subject to the Windows machine's local policy.[m
+[31m-- Emergency Stop, configured filesystem roots, audit logging, and Windows/UAC remain part of the enforcement path.[m
+[31m-- Critical actions require the relevant explicit authorization; voice approval is an input convenience, **not** biometric speaker authentication.[m
+[31m-- Research workers are restricted to public retrieval capabilities and do not inherit Windows mutation authority.[m
+[31m-- Goal continuity records evidence and checkpoints; a restart does not automatically replay a previous side effect.[m
+[31m-- Retrieved web, API, and other external content is treated as untrusted input.[m
+[31m-[m
+[31m-These controls reduce risk but do not make arbitrary automation inherently safe. Review requested permissions and understand the effect of an operation before approving it.[m
+[31m-[m
+[31m-## Technology[m
+[31m-[m
+[31m-The repository includes:[m
+[31m-[m
+[31m-- **Runtime:** Python 3.11+, setuptools, Rich, HTTPX, FastAPI, and Uvicorn.[m
+[31m-- **Persistence:** SQLite for local state, with PostgreSQL support when configured.[m
+[31m-- **Voice and media:** Edge TTS, optional Whisper/audio dependencies, and platform-native speech fallbacks.[m
+[31m-- **Browser:** Playwright-based browser automation.[m
+[31m-- **Windows integration:** PowerShell setup, launch, repair, validation, and device-bridge scripts.[m
+[31m-- **Cloud deployment:** Docker and Render configuration.[m
+[31m-- **Clients:** Web/PWA and native Android client sources, alongside Windows CLI and desktop entry points.[m
+[31m-[m
+[31m-Optional dependencies are separated in `pyproject.toml`. The `all` and `cloud` extras install the broader local and cloud dependency sets.[m
+[31m-[m
+[31m-## Getting started[m
+[31m-[m
+[31m-### Prerequisites[m
+[31m-[m
+[31m-For the complete local Windows experience:[m
+[31m-[m
+[31m-- Windows with PowerShell.[m
+[31m-- Python **3.11 or newer** available as `python`.[m
+[31m-- Git.[m
+[31m-- Internet access for package, browser-runtime, and vision-component setup.[m
+[31m-- Credentials for the AI provider(s) you intend to use.[m
+[31m-[m
+[31m-Cloud deployment and Android builds have additional requirements; see the deployment and full-stack guides below.[m
+[31m-[m
+[31m-### Install on Windows[m
+[31m-[m
+[31m-Clone the repository and run the included installer from its root:[m
+[31m-[m
+[31m-```powershell[m
+[31m-git clone https://github.com/Darkness0258/IRAS-COMPLETE-EDITION-.git[m
+[31m-cd IRAS-COMPLETE-EDITION-[m
+[31m-[m
+[31m-Set-ExecutionPolicy -Scope Process Bypass[m
+[31m-.\install.ps1[m
+[31m-```[m
+[31m-[m
+[31m-The installer creates or reuses `.venv`, installs the `.[all,cloud]` extras, installs the Playwright Chromium runtime, creates `.env` from `.env.example` when needed, provisions the IRAS-managed vision runtime, and runs the local doctor check.[m
+[31m-[m
+[31m-### Configure providers[m
+[31m-[m
+[31m-Open `.env` and configure the provider and credentials you intend to use. The repository's `.env.example` is the configuration reference.[m
+[31m-[m
+[31m-```powershell[m
+[31m-notepad .env[m
+[31m-```[m
+[31m-[m
+[31m-Keep `.env`, API keys, access tokens, database URLs, and other secrets private. Do not commit them or place them in client-side source code. The repository's `.gitignore` excludes local environment and runtime files.[m
+[31m-[m
+[31m-### Run IRAS[m
+[31m-[m
+[31m-Start the local/device-first runtime:[m
+[31m-[m
+[31m-```powershell[m
+[31m-.\run-iras.ps1[m
+[31m-```[m
+[31m-[m
+[31m-Useful diagnostics:[m
+[31m-[m
+[31m-```powershell[m
+[31m-.\.venv\Scripts\iras.exe --doctor[m
+[31m-.\.venv\Scripts\iras.exe --remote-status[m
+[31m-.\.venv\Scripts\iras.exe --vision-status[m
+[31m-```[m
+[31m-[m
+[31m-The native desktop entry point is:[m
+[31m-[m
+[31m-```powershell[m
+[31m-.\.venv\Scripts\iras-desktop.exe[m
+[31m-```[m
+[31m-[m
+[31m-To run the cloud API locally in a separate PowerShell session:[m
+[31m-[m
+[31m-```powershell[m
+[31m-.\run-cloud-local.ps1[m
+[31m-```[m
+[31m-[m
+[31m-The local cloud helper starts the service on `http://127.0.0.1:8765`. Configure the required provider and access-token settings before exposing a service beyond the local machine.[m
+[31m-[m
+[31m-### Connect web, Android, and a Windows device[m
+[31m-[m
+[31m-The web/PWA and Android clients connect to an IRAS Cloud deployment. A Windows PC can be paired through the outbound Remote Windows Agent. Remote access is not enabled merely by installing the clients: it requires pairing, a configured server URL, authentication, and the appropriate local permissions.[m
+[31m-[m
+[31m-Follow the [full-stack run guide](docs/RUN_IRAS_FULL_STACK.md) for the complete PC + Cloud + Web + Android setup, including bridge pairing, Android build notes, and troubleshooting.[m
+[31m-[m
+[31m-## Validation and tests[m
+[31m-[m
+[31m-The repository includes a broad automated test suite and an integrated release validation script.[m
+[31m-[m
+[31m-On the configured Windows development machine, run:[m
+[31m-[m
+[31m-```powershell[m
+[31m-.\run-v500-validation.ps1[m
+[31m-```[m
+[31m-[m
+[31m-The validation gate performs clean-tree checks, integrated v5 validation, Python compilation, and the full pytest suite. It requires the project's configured `.venv` and can remove generated Python caches/build artifacts as part of its cleanup.[m
+[31m-[m
+[31m-To run pytest directly from an activated project environment:[m
+[31m-[m
+[31m-```powershell[m
+[31m-python -m pytest -q[m
+[31m-```[m
+[31m-[m
+[31m-The repository also contains a real-device smoke-test script. Automated tests cannot fully validate physical microphone/speaker behavior, every Windows configuration, external provider availability, third-party UI changes, or an actual Android installation. Use the [Remote acceptance checklist](docs/REMOTE_ACCEPTANCE_CHECKLIST_V4.md) for the relevant last-mile checks.[m
+[31m-[m
+[31m-## Repository map[m
+[31m-[m
+[31m-```text[m
+[31m-.[m
+[31m-├── clients/[m
+[31m-│   ├── android/          # Native Android companion[m
+[31m-│   └── web/              # Web / progressive web client[m
+[31m-├── docs/                 # Architecture, setup, audits, and release notes[m
+[31m-├── scripts/              # Integrated validators and project utilities[m
+[31m-├── src/iras/             # Python runtime and agent implementation[m
+[31m-├── tests/                # Automated unit and integration tests[m
+[31m-├── .env.example          # Configuration template (no live secrets)[m
+[31m-├── ARCHITECTURE.md       # Current high-level architecture[m
+[31m-├── Dockerfile            # Cloud container build[m
+[31m-├── pyproject.toml        # Package metadata and dependency groups[m
+[31m-├── render.yaml           # Render service configuration[m
+[31m-├── install.ps1           # Windows setup[m
+[31m-├── run-iras.ps1          # Local runtime launcher[m
+[31m-└── run-v500-validation.ps1[m
+[31m-```[m
+[31m-[m
+[31m-## Documentation[m
+[31m-[m
+[31m-| Document | Description |[m
+[31m-|---|---|[m
+[31m-| [Architecture](ARCHITECTURE.md) | System layers, subsystem boundaries, and current v5 architecture. |[m
+[31m-| [RC12 release notes](docs/V5_0_RC12_NOTES.md) | Goal Continuity Ledger, restart handling, and compatibility contract. |[m
+[31m-| [RC12 full audit](docs/RC12_FULL_AUDIT_REPORT.md) | Audit scope, release identity, historical validation evidence, and limitations. |[m
+[31m-| [RC11 perception and deliberate repair](docs/V5_0_RC11_PERCEPTION_DELIBERATION.md) | Desktop context, temporal perception, and recovery behavior. |[m
+[31m-| [Universal terminal and voice permissions](docs/RC12_UNIVERSAL_TERMINAL_VOICE_PERMISSIONS.md) | Terminal capabilities and voice-approval boundaries. |[m
+[31m-| [Human voice and adaptive UI](docs/RC12_HUMAN_VOICE_ADAPTIVE_UI.md) | Voice profiles and client behavior. |[m
+[31m-| [Remote Windows access](docs/REMOTE_WINDOWS_ACCESS_V4.md) | Pairing, sessions, local policy, and remote-control security. |[m
+[31m-| [Remote acceptance checklist](docs/REMOTE_ACCEPTANCE_CHECKLIST_V4.md) | Real-device and cloud acceptance checks. |[m
+[31m-| [Full-stack run guide](docs/RUN_IRAS_FULL_STACK.md) | Windows, Cloud, Web, Android, and troubleshooting. |[m
+[31m-| [Render + Supabase deployment](docs/RENDER_SUPABASE_DEPLOY.md) | Cloud deployment and persistent PostgreSQL setup. |[m
+[31m-| [Production readiness](docs/PRODUCTION_READINESS_V4.md) | Reliability and security expectations from the v4 foundation. |[m
+[31m-[m
+[31m-The `docs/` directory also contains historical release notes and feature matrices for earlier milestones.[m
+[31m-[m
+[31m-## Contributing[m
+[31m-[m
+[31m-Bug reports, reproducible issues, and focused pull requests are welcome. Before proposing a change:[m
+[31m-[m
+[31m-1. Read [ARCHITECTURE.md](ARCHITECTURE.md) and the relevant subsystem documentation.[m
+[31m-2. Preserve the permission, Remote Protocol, local-policy, and Emergency Stop boundaries.[m
+[31m-3. Add or update tests for behavioral changes.[m
+[31m-4. Run the relevant validation before submitting the change.[m
+[31m-5. Never include secrets, private runtime state, or user data in commits or issue reports.[m
+[31m-[m
+[31m-## License[m
+[31m-[m
+[31m-IRAS is distributed under the [MIT License](LICENSE). Third-party packages and components remain subject to their respective licenses and notices.[m
+[31m-[m
+[31m----[m
+[31m-[m
+[31m-**Maintainer:** [DARKNESS](https://github.com/Darkness0258)  [m
+[31m-**Repository:** [Darkness0258/IRAS-COMPLETE-EDITION-](https://github.com/Darkness0258/IRAS-COMPLETE-EDITION-)[m
