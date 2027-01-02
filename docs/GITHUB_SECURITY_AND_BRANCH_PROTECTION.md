@@ -12,11 +12,11 @@ This guide records the **verified current state** of repository security setting
 | Dependabot version updates | **Enabled** (`pip`, `gradle`, `docker`, `github-actions`, weekly) | `.github/dependabot.yml` |
 | CodeQL workflow | **Active & Passing** (`python`, `javascript-typescript`) | `.github/workflows/codeql.yml` |
 | GitHub Actions permissions | **Least-privilege** explicit `permissions:` in all 5 workflows | `.github/workflows/*.yml` |
-| Secret scanning | **Disabled** | GitHub API (`security_and_analysis`) |
-| Secret scanning push protection | **Disabled** | GitHub API (`security_and_analysis`) |
-| Non-provider patterns / validity checks | **Disabled** | GitHub API (`security_and_analysis`) |
-| Private vulnerability reporting | **Disabled** | GitHub API (`private-vulnerability-reporting`) |
-| `main` branch protection | **Not configured** (`404 Branch not protected`) | GitHub API (`branches/main/protection`) |
+| Secret scanning | **Enabled** (provider patterns) | GitHub API (`security_and_analysis`) |
+| Secret scanning push protection | **Enabled** | GitHub API (`security_and_analysis`) |
+| Non-provider patterns / validity checks | **Disabled** (plan/tier limited) | GitHub API (`security_and_analysis`) |
+| Private vulnerability reporting | **Enabled** | GitHub API (`private-vulnerability-reporting`) |
+| `main` branch protection | **Enabled** (`strict: true`, 6 required checks, `required_conversation_resolution: true`, no force pushes, no deletions, `required_approving_review_count: 0`, `enforce_admins: false`) | GitHub API (`branches/main/protection`) |
 | Repository rulesets | **None** (`[]`) | GitHub API (`rulesets`) |
 
 ## 1. Secret Scanning & Push Protection

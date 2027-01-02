@@ -23,6 +23,8 @@ deployment, and historical releases.
 
 See [RC12 Release Notes](V5_0_RC12_NOTES.md).
 
+See [RC12 Release Checklist](RC12_RELEASE_CHECKLIST.md).
+
 See [RC12 Full Audit](RC12_FULL_AUDIT_REPORT.md).
 
 See [System Architecture](../ARCHITECTURE.md).
@@ -56,6 +58,7 @@ See [System Architecture](../ARCHITECTURE.md).
 ## Security
 
 - [SECURITY.md](../SECURITY.md) — Security policy and vulnerability reporting.
+- [GITHUB_SECURITY_AND_BRANCH_PROTECTION.md](GITHUB_SECURITY_AND_BRANCH_PROTECTION.md) — Verified GitHub security and `main` branch protection settings.
 - [REMOTE_WINDOWS_ACCESS_V4.md](REMOTE_WINDOWS_ACCESS_V4.md) — Outbound-only Windows access, sessions, DPAPI, local policy, emergency stop, and setup/uninstall.
 - [RC12_UNIVERSAL_TERMINAL_VOICE_PERMISSIONS.md](RC12_UNIVERSAL_TERMINAL_VOICE_PERMISSIONS.md) — RC12 terminal and voice permission boundaries.
 - [MASTER_CONTROL_RC3.md](MASTER_CONTROL_RC3.md) — Master control execution boundaries.
