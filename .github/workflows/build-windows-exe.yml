@@ -58,7 +58,7 @@ jobs:
           }
           Get-Item "dist/IRAS.exe" | Select-Object Name, Length
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: IRAS-Windows-EXE
           path: dist/IRAS.exe
