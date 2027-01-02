@@ -5,6 +5,7 @@ import copy
 import ctypes
 from ctypes import wintypes
 import hashlib
+import itertools
 import json
 import os
 from pathlib import Path
@@ -132,6 +133,7 @@ class UniversalComputerController:
         self.visual = visual
         self._observations: dict[str, dict] = {}
         self._observation_order: list[str] = []
+        self._observation_seq = itertools.count(1)
         self._verification_failures: dict[str, int] = {}
         self._consumed_observations: set[str] = set()
         self._vision_cache: dict[str, tuple[float, dict]] = {}
@@ -884,6 +886,7 @@ class UniversalComputerController:
             "roi": capture.get("desktop_rect"),
             "label": label,
             "captured_at_ns": time.time_ns(),
+            "observation_seq": next(self._observation_seq),
         }
         observation_id = hashlib.sha256(
             json.dumps(identity, sort_keys=True, default=str).encode("utf-8")
@@ -1158,6 +1161,7 @@ class UniversalComputerController:
             # exact same screenshot/scene is observed twice. Stable element IDs
             # remain unchanged, while action authorization stays single-use.
             "captured_at_ns": time.time_ns(),
+            "observation_seq": next(self._observation_seq),
         }
         observation_id = hashlib.sha256(
             json.dumps(
