@@ -204,7 +204,9 @@ Run the v5.0 validation and smoke scripts:
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Integrated system architecture and trust model
 - [docs/V5_0_RC12_NOTES.md](docs/V5_0_RC12_NOTES.md) — Current `5.0.0-rc12` release candidate notes
+- [docs/RC12_RELEASE_CHECKLIST.md](docs/RC12_RELEASE_CHECKLIST.md) — RC12 release package & hardware validation checklist
 - [docs/RC12_FULL_AUDIT_REPORT.md](docs/RC12_FULL_AUDIT_REPORT.md) — RC12 audit report
+- [docs/GITHUB_SECURITY_AND_BRANCH_PROTECTION.md](docs/GITHUB_SECURITY_AND_BRANCH_PROTECTION.md) — Verified GitHub security & branch protection settings
 - [docs/REMOTE_WINDOWS_ACCESS_V4.md](docs/REMOTE_WINDOWS_ACCESS_V4.md) — Outbound-only Windows remote access & security
 - [docs/CLOUD_ARCHITECTURE.md](docs/CLOUD_ARCHITECTURE.md) — Cloud and paired-device architecture
 - [docs/CLOUD_DEPLOY.md](docs/CLOUD_DEPLOY.md) — Cloud deployment guide
