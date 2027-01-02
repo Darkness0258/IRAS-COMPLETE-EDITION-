@@ -4,7 +4,7 @@ import json
 import os
 import re
 import secrets
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import copy_context
 import threading
 import time
@@ -147,6 +147,15 @@ runtime = build_cloud_runtime(
 agent_lock = threading.Lock()
 started_at = time.time()
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    v5_startup_event()
+    try:
+        yield
+    finally:
+        shutdown_event()
+
+
 app = FastAPI(
     title="IRAS Cloud",
     version=__version__,
@@ -155,6 +164,7 @@ app = FastAPI(
         "shared by web, Android, "
         "and Windows clients."
     ),
+    lifespan=lifespan,
 )
 
 origins = (
@@ -5181,7 +5191,6 @@ def v5_events(authorization: str | None = Header(default=None), limit: int = 100
     return {"events": v5_runtime.bus.recent(max(1, min(int(limit), 500)))}
 
 
-@app.on_event("startup")
 def v5_startup_event():
     # Scheduled autonomy is persistent and read-only by default. A scheduled
     # task still passes through the normal orchestration/tool permission gates.
@@ -5293,7 +5302,6 @@ else:
         )
 
 
-@app.on_event("shutdown")
 def shutdown_event():
     v5_runtime.stop_services()
     multitask_manager.close()
